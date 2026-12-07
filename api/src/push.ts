@@ -82,7 +82,7 @@ function jdDigest(j: JobRow): string {
   return text.length > 100 ? `${text.slice(0, 100)}…` : text
 }
 
-const WEB_BASE = process.env.WEB_BASE_URL || 'http://49.235.68.206'
+const WEB_BASE = process.env.WEB_BASE_URL || 'http://localhost'
 
 interface Candidate {
   job: JobRow

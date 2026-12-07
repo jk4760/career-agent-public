@@ -31,7 +31,7 @@ content_files() {
 }
 
 echo "== 秘密特征 =="
-if matches=$(content_files | xargs -0 grep -l -E -- '-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----|sk-[A-Za-z0-9_-]{16,}|localdev-e8b28b15' || true); then
+if matches=$(content_files | xargs -0 grep -l -E -- '-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----|sk-[A-Za-z0-9_-]{16,}|localdev-[A-Za-z0-9-]{12,}' || true); then
   if [ -n "$matches" ]; then
     while IFS= read -r path; do
       [ -n "$path" ] && warn "$path：疑似密钥或凭据"
@@ -61,7 +61,7 @@ if git log --all --name-only --pretty=format: -- backups/ .env | sort -u | awk '
 fi
 
 for commit in $(git log -10 --format=%H); do
-  if git show -s --format=%B "$commit" | awk 'BEGIN{IGNORECASE=1} /PRIVATE KEY|sk-[A-Za-z0-9_-]{16,}|localdev-e8b28b15/{found=1} END{exit found?0:1}'; then
+  if git show -s --format=%B "$commit" | awk 'BEGIN{IGNORECASE=1} /PRIVATE KEY|sk-[A-Za-z0-9_-]{16,}|localdev-[A-Za-z0-9-]{12,}/{found=1} END{exit found?0:1}'; then
     warn "$commit：commit message 疑似含秘密"
   fi
 done

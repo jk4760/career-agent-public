@@ -22,7 +22,7 @@ test('飞书摘要包含方向与依据提示，不包含原文或公网链接',
   const text = JSON.stringify(card)
   assert.ok(text.includes('虚构方向'))
   assert.ok(text.includes('依据已变化'))
-  assert.ok(!text.includes('http://49.235.68.206'))
+  assert.ok(!text.includes('http://') && !text.includes('https://'))
   assert.ok(!text.includes('虚构概览'))
 })
 
