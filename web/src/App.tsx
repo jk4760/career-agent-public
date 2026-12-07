@@ -74,7 +74,7 @@ export default function App() {
                   <span className="text-slate-900">Next</span>
                   <span className="text-primary">Career</span>
                 </div>
-                <div className="text-xs text-muted-foreground">{isDemo ? 'Alex 的个人工作台' : 'Jackie 的个人工作台'}</div>
+                <div className="text-xs text-muted-foreground">{isDemo ? 'Alex 的个人工作台' : '个人工作台'}</div>
               </div>
             </div>
             <nav className="flex flex-col gap-0.5">
