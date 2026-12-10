@@ -1,7 +1,7 @@
 // M4 施工项 3：LLM 评分 prompt（版本化入 git；升级 PROMPT_VERSION 触发全量重评）
 // 锚定评分标准 + 校准示例压抖动；temperature 0 + 结构化 JSON 输出
 
-export const PROMPT_VERSION = 'v1.2' // v1.2：明确不考虑新鲜度（新鲜度改推送侧运营门槛）
+export const PROMPT_VERSION = 'v1.3' // v1.3：目标行业参与 LLM 匹配（规则分降级不新增行业权重）
 
 export function systemPrompt(): string {
   return `你是求职匹配评分助手。根据候选人的个人背景与求职偏好，评估岗位与候选人的匹配度，输出 0–100 分。
@@ -39,6 +39,7 @@ export interface ScoreJobInput {
 }
 
 export interface ScorePrefsInput {
+  industries: string[]
   roles: string[]
   locations: string[]
   salaryMin: number | null
@@ -60,6 +61,7 @@ export function userPrompt(job: ScoreJobInput, prefs: ScorePrefsInput): string {
 ${prefs.backgroundText || '（未填写）'}
 
 【求职偏好】
+目标行业：${prefs.industries.join('、') || '不限'}
 目标职能：${prefs.roles.join('、') || '未设置'}
 关键词（喜）：${prefs.keywordsInclude.join('、') || '无'}
 关键词（拒）：${prefs.keywordsExclude.join('、') || '无'}

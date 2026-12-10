@@ -6,14 +6,17 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 const testUrl = new URL(process.env.DATABASE_URL!)
 testUrl.pathname = '/nextcareer_m5_test'
 process.env.DATABASE_URL = testUrl.toString()
+process.env.WEB_BASE_URL = 'http://localhost:8080'
+process.env.FEISHU_WEBHOOK_URL = 'https://example.com/hook'
+process.env.FEISHU_SEND_CHANNEL = 'webhook'
 
 const { db, client } = await import('./db')
 const schema = await import('../../db/schema')
-const { selectCandidates } = await import('./push')
+const { selectCandidates, pushJobs } = await import('./push')
 
 const NOW = new Date('2026-11-25T08:00:00.000Z')
 const JOB_ID = '00000000-0000-4000-8000-00000000f501'
-const PREFS = { roles: [], locations: [], salaryMin: null, keywordsInclude: [], keywordsExclude: [], experienceMin: null, backgroundText: null }
+const PREFS = { industries: [], roles: [], locations: [], salaryMin: null, keywordsInclude: [], keywordsExclude: [], experienceMin: null, backgroundText: null }
 
 before(async () => {
   await migrate(db, { migrationsFolder: '/app/api/drizzle' })
@@ -94,4 +97,33 @@ test('重推仍保留反馈排除和生命周期次数规则', async () => {
   assert.deepEqual(await selectCandidates(PREFS, NOW), [])
   await db.insert(schema.pushLog).values({ jobId: JOB_ID, channel: 'feishu', pushedAt: new Date('2026-11-20T08:00:00.000Z') })
   assert.deepEqual(await selectCandidates(PREFS, NOW), [])
+})
+
+test('非目标工程标题和地点不匹配的高分岗位也不能进入候选', async () => {
+  const prefs = { ...PREFS, roles: ['产品经理', '数据分析师'], locations: ['上海'], keywordsInclude: ['AI'] }
+  await db.update(schema.jobs).set({ title: '大模型算法工程师', description: '负责 AI 研究' }).where(eq(schema.jobs.id, JOB_ID))
+  assert.deepEqual(await selectCandidates(prefs, NOW), [])
+  await db.update(schema.jobs).set({ title: '数据分析师', location: '深圳、北京' }).where(eq(schema.jobs.id, JOB_ID))
+  assert.deepEqual(await selectCandidates(prefs, NOW), [])
+  await db.update(schema.jobs).set({ location: '上海' }).where(eq(schema.jobs.id, JOB_ID))
+  assert.equal((await selectCandidates(prefs, NOW)).length, 1)
+})
+
+test('归档岗位不进入推送，恢复有效后重新进入候选', async () => {
+  await db.update(schema.jobs).set({ archivedAt: new Date(), archiveReason: 'HTTP_404' }).where(eq(schema.jobs.id, JOB_ID))
+  assert.deepEqual(await selectCandidates(PREFS, NOW), [])
+  await db.update(schema.jobs).set({ archivedAt: null, archiveReason: null }).where(eq(schema.jobs.id, JOB_ID))
+  assert.equal((await selectCandidates(PREFS, NOW)).length, 1)
+})
+
+test('推送深链使用 compose 传入的 WEB_BASE_URL', async () => {
+  await db.update(schema.jobs).set({ collectedAt: new Date(), postedAt: '2026-12-08' }).where(eq(schema.jobs.id, JOB_ID))
+  let body = ''
+  globalThis.fetch = async (_input, init) => {
+    body = String(init?.body)
+    return new Response(JSON.stringify({ code: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
+  const result = await pushJobs(PREFS)
+  assert.equal(result.ok, true)
+  assert.match(body, /http:\/\/localhost:8080\/jobs\?focus=/)
 })

@@ -74,6 +74,28 @@ MOONSHOT_API_KEY=replace-with-your-own-key
 NEXTCAREER_DEMO_SEED=1 npm run seed --workspace api
 ```
 
+## 一致性与边界
+
+- 简历方向报告会把 preferences 纳入冻结快照、输入 hash 和实际模型 Prompt；resume 与 preferences 使用 `sourceType + sourceId` 复合键，避免同 ID 覆盖。偏好可指导方向，但不能被冒充为个人经历证据。
+- 岗位筛选以标题为准，支持产品／数据分析的受控同义词；不再用 JD 中的产品、AI 等词把销售、法务或其他非目标标题补救为合格。AI Native 不能放行工程标题；远程仅接受国内或未标注海外地区的岗位。
+- 目标行业参与 LLM 匹配评分，Prompt 版本为 `v1.3`；规则分降级路径不新增行业权重。仅修改行业会触发受控重评，保存完全相同内容不触发。
+- 灵感自动保存按 ID 串行。409 时保留本地与远端版本，普通重试不会覆盖远端；可加载远端并保留本地副本，只有明确确认后才用本地内容覆盖。
+- 首次列表与本地草稿合并，不会隐藏新保存记录或复活已删除记录。首次创建响应在途时删除也会等待该 ID 的保存链完成后再执行 DELETE。
+- 评分采用单实例互斥，第二个近同时任务返回 busy，不重复调用付费上游；异常后释放 running。反馈取消旧事件与插入新事件处于同一事务。
+- 推送为 at-least-once，内存中的评分、生成任务和报告状态不扩展为多实例共享；不承诺 exactly-once。
+
+## 失效岗位校验
+
+```bash
+ops/daily.sh validate-jobs
+```
+
+该内网任务串行访问岗位来源页，默认每个请求超时 10 秒、间隔 1.5 秒。只有 HTTP 404/410 或可见正文明确说明职位／岗位不存在、已下线、已关闭或已失效时才设置 `archived_at`；403、302、429、5xx、超时和响应过大均不会下架。正常 200 页面可解除归档。
+
+归档是可审计的软下架，不删除岗位、反馈或历史报告。归档岗位不再进入岗位列表、详情、评分、飞书推送和新简历方向报告；历史报告快照保持原文。任务返回 `checked / archived / restored / stillArchived / active / skipped / error` 计数及逐岗结果。
+
+`ops/crontab.example` 提供每月 1 日、15 日的双周调度示例，需人工确认后安装；代码部署不会自动修改 crontab。`0012_outstanding_falcon.sql` 只新增校验与归档字段，生产 migration 和首次真实校验应单独执行。
+
 ## 技术栈
 
 - Web：React、TypeScript、Vite、Tailwind CSS、TipTap
@@ -94,3 +116,5 @@ ops/check-public-safety.sh
 ```
 
 API 测试需要单独配置的隔离测试数据库和 fake provider，不得使用真实个人数据库。公开推送前应确认安全脚本没有当前文件或历史阻断项。
+
+灵感库另提供真实 UI 回归：`ops/test-inspirations-e2e.sh`。该脚本连接本机真实 API，强制延迟首次列表响应，验证新建草稿不会被加载结果覆盖，并检查自动保存、数据库读取、刷新和删除闭环。需要本机已安装 Python Playwright；每次创建唯一测试记录并清理，不得指向生产数据库。

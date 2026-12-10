@@ -48,26 +48,28 @@ export async function addFeedback(
   if (!job) return { ok: false, error: 'job not found' }
 
   // 幂等（设计稿 §3.4）：只取消「10 分钟内」的有效旧记录，历史反馈不动
-  await db
-    .update(feedbackEvents)
-    .set({ canceledAt: new Date() })
-    .where(
-      and(
-        eq(feedbackEvents.jobId, jobId),
-        isNull(feedbackEvents.canceledAt),
-        gte(feedbackEvents.createdAt, sql`now() - interval '10 minutes'`),
-      ),
-    )
+  const [event] = await db.transaction(async (tx) => {
+    await tx
+      .update(feedbackEvents)
+      .set({ canceledAt: new Date() })
+      .where(
+        and(
+          eq(feedbackEvents.jobId, jobId),
+          isNull(feedbackEvents.canceledAt),
+          gte(feedbackEvents.createdAt, sql`now() - interval '10 minutes'`),
+        ),
+      )
 
-  const [event] = await db
-    .insert(feedbackEvents)
-    .values({
-      jobId,
-      action,
-      reason: action === 'applied' ? null : (reason ?? null),
-      comment: comment?.trim() ? comment.trim() : null,
-    })
-    .returning()
+    return tx
+      .insert(feedbackEvents)
+      .values({
+        jobId,
+        action,
+        reason: action === 'applied' ? null : (reason ?? null),
+        comment: comment?.trim() ? comment.trim() : null,
+      })
+      .returning()
+  })
   return { ok: true, event }
 }
 

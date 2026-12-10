@@ -6,6 +6,7 @@ import { feedbackEvents, jobs, preferences } from '../../../db/schema'
 import { db } from '../db'
 import { addFeedback } from '../feedback'
 import { buildScore, feedbackAdjustments, type JobRow, type Prefs } from '../scoring'
+import { isJobEligible } from '../jobEligibility'
 
 // M4：不合适必选六选一；感兴趣可选四选；applied 不带 reason
 const feedbackSchema = z.object({
@@ -58,6 +59,7 @@ export const jobsRoute = new Hono()
       .orderBy(desc(feedbackEvents.createdAt))
     const [prefRow] = await db.select().from(preferences).limit(1)
     const prefs: Prefs = {
+      industries: prefRow?.industries ?? [],
       roles: prefRow?.roles ?? [],
       locations: prefRow?.locations ?? [],
       salaryMin: prefRow?.salaryMin ?? null,
@@ -74,7 +76,7 @@ export const jobsRoute = new Hono()
 
     const now = new Date()
     const adjustments = feedbackAdjustments(allJobs, events, prefs, now)
-    let result = allJobs.map((job) => {
+    let result = allJobs.filter((job) => !job.archivedAt && isJobEligible(job, prefs)).map((job) => {
       const jobEvents = events.filter((e) => e.jobId === job.id)
       return {
         ...job,
@@ -103,7 +105,7 @@ export const jobsRoute = new Hono()
   .get('/:id', async (c) => {
     const id = c.req.param('id')
     const [job] = await db.select().from(jobs).where(eq(jobs.id, id))
-    if (!job) return c.json({ error: 'job not found' }, 404)
+    if (!job || job.archivedAt) return c.json({ error: 'job not found' }, 404)
     const events = await db
       .select()
       .from(feedbackEvents)
@@ -112,6 +114,7 @@ export const jobsRoute = new Hono()
     const activeEvents = events.filter((e) => !e.canceledAt) // 派生状态只认有效反馈
     const [prefRow] = await db.select().from(preferences).limit(1)
     const prefs: Prefs = {
+      industries: prefRow?.industries ?? [],
       roles: prefRow?.roles ?? [],
       locations: prefRow?.locations ?? [],
       salaryMin: prefRow?.salaryMin ?? null,
@@ -141,15 +144,22 @@ export const jobsRoute = new Hono()
     try {
       const parsed = ingestSchema.safeParse(await c.req.json())
       if (!parsed.success) return c.json({ error: parsed.error.issues }, 400)
+      const clean = (value: string) => value.replace(/\0/g, '')
       const seen = new Set<string>()
       const values = parsed.data.jobs
         .map((j) => ({
           ...j,
-          location: j.location ?? null,
+          title: clean(j.title),
+          company: clean(j.company),
+          source: clean(j.source),
+          sourceUrl: clean(j.sourceUrl),
+          description: clean(j.description),
+          currency: clean(j.currency),
+          location: j.location ? clean(j.location) : null,
           salaryMin: j.salaryMin ?? null,
           salaryMax: j.salaryMax ?? null,
-          postedAt: j.postedAt ?? null,
-          dedupKey: createHash('md5').update(j.source + j.sourceUrl).digest('hex'),
+          postedAt: j.postedAt ? clean(j.postedAt) : null,
+          dedupKey: createHash('md5').update(clean(j.source) + clean(j.sourceUrl)).digest('hex'),
         }))
         .filter((v) => {
           if (seen.has(v.dedupKey)) return false

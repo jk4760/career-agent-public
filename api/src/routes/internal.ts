@@ -17,6 +17,7 @@ const scoreSchema = z.object({
 export async function loadPrefs(): Promise<Prefs> {
   const [row] = await db.select().from(preferences).limit(1)
   return {
+    industries: row?.industries ?? [],
     roles: row?.roles ?? [],
     locations: row?.locations ?? [],
     salaryMin: row?.salaryMin ?? null,
@@ -70,6 +71,22 @@ export const internalRoute = new Hono()
         jdDigest: (job.description || '').replace(/\s+/g, ' ').trim().slice(0, 100),
       })),
     )
+  })
+
+  // 双周失效校验：只归档有明确下线证据的岗位，网络与反爬异常保留
+  .post('/validate-jobs', async (c) => {
+    const body = await c.req.json().catch(() => ({}))
+    const parsed = z.object({ jobIds: z.array(z.string().uuid()).max(500).optional() }).safeParse(body)
+    if (!parsed.success) return c.json({ error: parsed.error.issues }, 400)
+    const { validateJobs } = await import('../jobValidation')
+    try {
+      return c.json(await validateJobs(parsed.data))
+    } catch (error) {
+      if (error instanceof Error && error.message === 'JOB_VALIDATION_BUSY') {
+        return c.json({ error: 'JOB_VALIDATION_BUSY' }, 409)
+      }
+      throw error
+    }
   })
 
   // ⚠️ 告警：ops 脚本在采集/评分失败时调用

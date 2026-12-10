@@ -157,10 +157,7 @@ export function JobRow({ job, onFeedback, defaultExpanded = false, initialAction
           onOpenChange={(open) => {
             if (!open) setPendingAction(null)
           }}
-          onConfirm={(reason, comment) => {
-            onFeedback(job.id, pendingAction, reason, comment)
-            setPendingAction(null)
-          }}
+          onConfirm={(reason, comment) => onFeedback(job.id, pendingAction, reason, comment)}
         />
       )}
     </div>

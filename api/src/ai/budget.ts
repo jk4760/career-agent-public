@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { modelBudgetAlerts, modelBudgetDays, modelUsageRequests } from '../../../db/schema'
 import { db } from '../db'
 import {
@@ -86,28 +86,28 @@ async function reserveModelCallAtomic(input: ReserveInput): Promise<Reservation>
 
   const reservedAmount = microsToCny(reservedMicros)
   await db.insert(modelBudgetDays).values({ budgetDate: date }).onConflictDoNothing()
-  const allowed = budgetEnforced()
-    ? sql`${modelBudgetDays.totalAmount} + ${reservedAmount}::numeric <= ${microsToCny(budgetLimitMicros())}::numeric`
-    : sql`true`
-  const inserted = await db.execute(sql`
-    WITH accepted AS (
-      UPDATE model_budget_days
-      SET total_amount = total_amount + ${reservedAmount}::numeric
-      WHERE budget_date = ${date} AND ${allowed}
-      RETURNING budget_date
-    )
-    INSERT INTO model_usage_requests (
-      request_id, budget_date, purpose, provider, model, status,
-      estimated_input_tokens, max_completion_tokens, reserved_amount, cache_ttl, business_id
-    )
-    SELECT
-      ${requestId}::uuid, ${date}, ${input.purpose}, ${input.provider}, ${input.model}, 'reserved',
-      ${input.estimatedInputTokens}, ${input.maxCompletionTokens}, ${reservedAmount}::numeric,
-      ${cacheTtl}, ${input.businessId}
-    FROM accepted
-    RETURNING request_id
-  `)
-  if (!inserted.length) throw new BudgetExceededError('今日模型预算已用完')
+  await db.transaction(async (tx) => {
+    const [day] = await tx.select().from(modelBudgetDays).where(eq(modelBudgetDays.budgetDate, date)).for('update')
+    if (!day) throw new Error('BUDGET_DAY_MISSING')
+    const totals = await totalsForDate(date, tx)
+    if (budgetEnforced() && totals.totalMicros + reservedMicros > budgetLimitMicros()) {
+      throw new BudgetExceededError('今日模型预算已用完')
+    }
+    await tx.update(modelBudgetDays).set({ totalAmount: microsToCny(totals.totalMicros + reservedMicros) }).where(eq(modelBudgetDays.budgetDate, date))
+    await tx.insert(modelUsageRequests).values({
+      requestId,
+      budgetDate: date,
+      purpose: input.purpose,
+      provider: input.provider,
+      model: input.model,
+      status: 'reserved',
+      estimatedInputTokens: input.estimatedInputTokens,
+      maxCompletionTokens: input.maxCompletionTokens,
+      reservedAmount,
+      cacheTtl,
+      businessId: input.businessId,
+    })
+  })
   return { requestId, reservedMicros }
 }
 
@@ -138,13 +138,17 @@ async function adjustBudgetDay(date: string, deltaMicros: bigint): Promise<void>
 }
 
 export async function releaseModelCall(requestId: string): Promise<void> {
-  const [row] = await db.select().from(modelUsageRequests).where(eq(modelUsageRequests.requestId, requestId))
-  if (!row) return
-  await db
-    .update(modelUsageRequests)
-    .set({ status: 'failed', actualAmount: '0', finishedAt: new Date(), errorCode: 'NOT_SENT' })
-    .where(eq(modelUsageRequests.requestId, requestId))
-  await adjustBudgetDay(row.budgetDate, -cnyToMicros(row.reservedAmount))
+  await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(modelUsageRequests).where(eq(modelUsageRequests.requestId, requestId)).for('update')
+    if (!row || (row.status !== 'reserved' && row.status !== 'running')) return
+    const [updated] = await tx
+      .update(modelUsageRequests)
+      .set({ status: 'failed', actualAmount: '0', finishedAt: new Date(), errorCode: 'NOT_SENT' })
+      .where(and(eq(modelUsageRequests.requestId, requestId), inArray(modelUsageRequests.status, ['reserved', 'running'])))
+      .returning({ status: modelUsageRequests.status })
+    if (!updated) return
+    await adjustBudgetDay(row.budgetDate, -cnyToMicros(row.reservedAmount))
+  })
 }
 
 export async function settleModelCall(input: {
@@ -153,29 +157,36 @@ export async function settleModelCall(input: {
   errorCode?: string
   failed?: boolean
 }): Promise<void> {
-  const [row] = await db
-    .select()
-    .from(modelUsageRequests)
-    .where(eq(modelUsageRequests.requestId, input.requestId))
-  if (!row || (row.status !== 'reserved' && row.status !== 'running')) return
-  const prices = modelPrices(row.model)
-  const actual = input.usage && prices ? actualMicros(input.usage, prices) : cnyToMicros(row.reservedAmount)
-  await db
-    .update(modelUsageRequests)
-    .set({
-      status: input.usage && prices ? (input.failed ? 'failed' : 'completed') : 'conservative',
-      inputTokens: input.usage?.inputTokens,
-      cacheHitTokens: input.usage?.cacheHitTokens,
-      cacheWriteTokens: input.usage?.cacheWriteTokens,
-      outputTokens: input.usage?.outputTokens,
-      cacheTtl: input.usage?.cacheTtl ?? row.cacheTtl,
-      actualAmount: microsToCny(BigInt(actual)),
-      finishedAt: new Date(),
-      errorCode: input.errorCode,
-    })
-    .where(eq(modelUsageRequests.requestId, input.requestId))
-  await adjustBudgetDay(row.budgetDate, BigInt(actual) - cnyToMicros(row.reservedAmount))
-  await maybeBudgetAlert(row.budgetDate)
+  let date = shanghaiDate()
+  await db.transaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(modelUsageRequests)
+      .where(eq(modelUsageRequests.requestId, input.requestId))
+      .for('update')
+    if (!row || (row.status !== 'reserved' && row.status !== 'running')) return
+    date = row.budgetDate
+    const prices = modelPrices(row.model)
+    const actual = input.usage && prices ? actualMicros(input.usage, prices) : cnyToMicros(row.reservedAmount)
+    const [updated] = await tx
+      .update(modelUsageRequests)
+      .set({
+        status: input.usage && prices ? (input.failed ? 'failed' : 'completed') : 'conservative',
+        inputTokens: input.usage?.inputTokens,
+        cacheHitTokens: input.usage?.cacheHitTokens,
+        cacheWriteTokens: input.usage?.cacheWriteTokens,
+        outputTokens: input.usage?.outputTokens,
+        cacheTtl: input.usage?.cacheTtl ?? row.cacheTtl,
+        actualAmount: microsToCny(BigInt(actual)),
+        finishedAt: new Date(),
+        errorCode: input.errorCode,
+      })
+      .where(and(eq(modelUsageRequests.requestId, input.requestId), inArray(modelUsageRequests.status, ['reserved', 'running'])))
+      .returning({ status: modelUsageRequests.status })
+    if (!updated) return
+    await adjustBudgetDay(row.budgetDate, BigInt(actual) - cnyToMicros(row.reservedAmount))
+  })
+  await maybeBudgetAlert(date)
 }
 
 export async function getBudgetStatus(date = shanghaiDate()) {

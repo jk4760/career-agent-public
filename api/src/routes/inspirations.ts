@@ -33,12 +33,18 @@ export const inspirationsRoute = new Hono()
       if (input.expectedVersion !== undefined) {
         return c.json({ error: 'VERSION_CONFLICT', current: null }, 409)
       }
-      const [created] = await db.insert(inspirations).values({
-        id: input.id,
-        title: input.title,
-        content: input.content,
-      }).returning()
-      return c.json(created, 201)
+      try {
+        const [created] = await db.insert(inspirations).values({
+          id: input.id,
+          title: input.title,
+          content: input.content,
+        }).returning()
+        return c.json(created, 201)
+      } catch (error) {
+        const [current] = await db.select().from(inspirations).where(eq(inspirations.id, input.id))
+        if (current) return c.json(current, 200)
+        throw error
+      }
     }
     if (input.expectedVersion !== existing.version) {
       return c.json({ error: 'VERSION_CONFLICT', current: existing }, 409)

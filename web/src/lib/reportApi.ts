@@ -95,7 +95,7 @@ export function getReportHistory(): Promise<ReportRow[]> {
 
 export interface ReportSnapshot {
   id: string
-  sourceType: 'resume' | 'material' | 'job'
+  sourceType: 'resume' | 'material' | 'job' | 'preferences'
   sourceId: string
   version: string
   hash: string

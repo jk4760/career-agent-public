@@ -92,6 +92,18 @@ test('浏览器粘贴的 RGB 颜色会规范化后保存', async () => {
   assert.equal(body.content.content[0].content[0].marks[0].attrs.color, '#2563eb')
 })
 
+test('同 ID 并发首次创建只保留一条记录且返回可理解响应', async () => {
+  const [first, second] = await Promise.all([
+    save(ID_A, '虚构灵感', '正文'),
+    save(ID_A, '虚构灵感', '正文'),
+  ])
+  assert.equal(first.status, 201)
+  assert.ok([200, 409].includes(second.status), `second status=${second.status}`)
+  const rows = await db.select().from(schema.inspirations)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].version, 1)
+})
+
 test('危险样式和超长标题被拒绝', async () => {
   const invalid = await save(ID_A, '虚构灵感', '正文', undefined, 'position: fixed')
   assert.equal(invalid.status, 400)

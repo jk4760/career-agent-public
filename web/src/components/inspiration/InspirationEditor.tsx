@@ -33,6 +33,7 @@ interface Props {
   content: Record<string, unknown>
   state: SaveState
   errorMessage?: string
+  hasConflict?: boolean
   autoFocus: boolean
   onTitleChange: (value: string) => void
   onContentChange: (value: Record<string, unknown>) => void
@@ -83,7 +84,7 @@ function currentFormat(editor: Editor) {
   }
 }
 
-export function InspirationEditor({ title, content, state, errorMessage, autoFocus, onTitleChange, onContentChange, onRetry, onDelete }: Props) {
+export function InspirationEditor({ title, content, state, errorMessage, hasConflict, autoFocus, onTitleChange, onContentChange, onRetry, onDelete }: Props) {
   const [format, setFormat] = useState({ bold: false, italic: false, boldMixed: false, italicMixed: false, fontSize: null as string | null, color: null as string | null })
   const [fontMenu, setFontMenu] = useState(false)
   const [colorMenu, setColorMenu] = useState(false)
@@ -278,7 +279,7 @@ export function InspirationEditor({ title, content, state, errorMessage, autoFoc
         {state === 'error' && (
           <span className="inline-flex flex-wrap items-center gap-2 text-amber-700">
             保存失败{errorMessage ? `：${errorMessage}` : ''}，内容仍保留
-            <button type="button" className="underline underline-offset-2" onClick={onRetry}>重试</button>
+            <button type="button" className="underline underline-offset-2" onClick={onRetry}>{hasConflict ? '查看冲突' : '重试'}</button>
           </span>
         )}
       </div>

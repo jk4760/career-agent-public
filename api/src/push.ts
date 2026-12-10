@@ -12,6 +12,7 @@ import { assembleEntries, buildCardShards, buildPushCard, type CardJobEntry } fr
 import { sendAppCard, sendAppText } from './feishu/sender'
 import { feishuAppConfigured } from './feishu/token'
 import { buildScore, feedbackAdjustments, type JobRow, type Prefs, type ScoreBreakdown } from './scoring'
+import { isJobEligible } from './jobEligibility'
 
 const PUSH_THRESHOLD = 60 // §3.6-18：LLM 分分布第一周观察后校准
 const TOP_N = 15
@@ -118,6 +119,7 @@ export async function selectCandidates(prefs: Prefs, now: Date): Promise<Candida
 
   const candidates: Candidate[] = []
   for (const job of allJobs) {
+    if (job.archivedAt || !isJobEligible(job, prefs)) continue
     if (latestActionByJob.get(job.id) === 'pass') continue
     const pushes = pushCount.get(job.id) ?? 0
     const score = buildScore(job, prefs, adjustments.get(job.id), now)

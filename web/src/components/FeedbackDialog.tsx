@@ -23,7 +23,7 @@ interface FeedbackDialogProps {
   action: FeedbackAction
   jobTitle: string
   onOpenChange: (open: boolean) => void
-  onConfirm: (reason: string | null, comment: string) => void
+  onConfirm: (reason: string | null, comment: string) => Promise<void> | void
 }
 
 /** 反馈小弹窗：不合适必选六选一 reason；感兴趣可选四选；comment 保留 */
@@ -36,6 +36,8 @@ export function FeedbackDialog({
 }: FeedbackDialogProps) {
   const [reason, setReason] = useState<string | null>(null)
   const [comment, setComment] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (open) {
@@ -47,6 +49,20 @@ export function FeedbackDialog({
   const options =
     action === 'pass' ? PASS_REASONS : action === 'interested' ? INTERESTED_REASONS : null
   const reasonRequired = action === 'pass'
+
+  const submit = async () => {
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onConfirm(reason, comment)
+      onOpenChange(false)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败，请重试')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -93,12 +109,13 @@ export function FeedbackDialog({
           }}
           rows={3}
         />
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             取消
           </Button>
-          <Button disabled={reasonRequired && !reason} onClick={() => onConfirm(reason, comment)}>
-            确认
+          <Button disabled={saving || (reasonRequired && !reason)} onClick={() => void submit()}>
+            {saving ? '保存中…' : '确认'}
           </Button>
         </DialogFooter>
       </DialogContent>

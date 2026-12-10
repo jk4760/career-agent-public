@@ -55,6 +55,7 @@ export const preferencesRoute = new Hono()
       (a ?? []).join('') === (b ?? []).join('')
     const changed =
       !before ||
+      !listEq(before.industries, saved.industries) ||
       !listEq(before.roles, saved.roles) ||
       !listEq(before.locations, saved.locations) ||
       (before.salaryMin ?? null) !== (saved.salaryMin ?? null) ||
@@ -66,6 +67,7 @@ export const preferencesRoute = new Hono()
       // M4 重评触发②：偏好/个人背景实际变更 → 异步重评近 60 天岗位（受 60 条/次上限约束）
       void runScoring(
         {
+          industries: saved.industries ?? [],
           roles: saved.roles ?? [],
           locations: saved.locations ?? [],
           salaryMin: saved.salaryMin ?? null,

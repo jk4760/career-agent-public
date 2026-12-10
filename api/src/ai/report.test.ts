@@ -112,6 +112,70 @@ test('首次生成使用一次严格 fake upstream，no_change 零调用', async
   assert.equal(calls, 1)
 })
 
+test('实际 Prompt 与冻结快照包含 preferences，且 resume 同 ID 不互相覆盖', async () => {
+  let requestBody = ''
+  globalThis.fetch = async (_input, init) => {
+    requestBody = String(init?.body)
+    return upstream(fakeReport())
+  }
+  const created = await generateReport()
+  await waitFor(created.report.id, 'done')
+  const body = JSON.parse(requestBody)
+  const prompt = JSON.parse(body.messages[1].content)
+  assert.ok(prompt.current_sources.some((source: { sourceType: string }) => source.sourceType === 'preferences'))
+  assert.ok(requestBody.includes('产品经理'))
+  const history = await reportSnapshots(created.report.id)
+  assert.ok(history?.snapshots.some((item) => item.sourceType === 'preferences' && item.content.includes('产品经理')))
+  assert.ok(history?.snapshots.some((item) => item.sourceType === 'resume' && item.content.includes('指标提升 10%')))
+})
+
+test('关闭 preferences 不夹带偏好正文，伪造引用类型会被拒绝', async () => {
+  let requestBody = ''
+  globalThis.fetch = async (_input, init) => {
+    requestBody = String(init?.body)
+    return upstream(fakeReport())
+  }
+  const created = await generateReport({ selection: { includePreferences: false, resumeId: PREF_ID, materialIds: [], jobIds: [] } })
+  await waitFor(created.report.id, 'done')
+  const body = JSON.parse(requestBody)
+  const prompt = JSON.parse(body.messages[1].content)
+  assert.equal(prompt.current_sources.some((source: { sourceType: string }) => source.sourceType === 'preferences'), false)
+  const history = await reportSnapshots(created.report.id)
+  assert.equal(history?.snapshots.some((item) => item.sourceType === 'preferences'), false)
+  assert.ok(history?.snapshots.some((item) => item.sourceType === 'resume'))
+
+  const invalid = fakeReport()
+  invalid.directions[0].evidence[0].source_type = 'material'
+  globalThis.fetch = async () => upstream(invalid)
+  const rejected = await generateReport({ selection: { includePreferences: true, resumeId: PREF_ID, materialIds: [], jobIds: [] }, mode: 'rebuild' })
+  await waitFor(rejected.report.id, 'error')
+})
+
+test('仅偏好正文变化会更新 hash，恢复完全相同输入后 noChange 且不新增调用', async () => {
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return upstream(fakeReport())
+  }
+  const created = await generateReport()
+  await waitFor(created.report.id, 'done')
+  const [original] = await db.select().from(schema.preferences).where(eq(schema.preferences.id, PREF_ID))
+  await db.update(schema.preferences).set({ roles: ['数据分析师'], updatedAt: original.updatedAt }).where(eq(schema.preferences.id, PREF_ID))
+  assert.equal((await reportState()).stale, true)
+  const changed = await generateReport()
+  assert.equal(changed.noChange, false)
+  await waitFor(changed.report.id, 'done')
+  assert.equal(calls, 2)
+  await db.update(schema.preferences).set({ roles: original.roles, updatedAt: original.updatedAt }).where(eq(schema.preferences.id, PREF_ID))
+  const rebuilt = await generateReport({ mode: 'rebuild' })
+  assert.equal(rebuilt.noChange, false)
+  await waitFor(rebuilt.report.id, 'done')
+  assert.equal(calls, 3)
+  const unchanged = await generateReport()
+  assert.equal(unchanged.noChange, true)
+  assert.equal(calls, 3)
+})
+
 test('撤销进入 removed；素材变化提示过时，历史快照保持原文', async () => {
   globalThis.fetch = async () => upstream(fakeReport())
   const created = await generateReport()
@@ -129,7 +193,15 @@ test('撤销进入 removed；素材变化提示过时，历史快照保持原文
   state = await reportState()
   assert.equal(state.stale, false)
   const history = await reportSnapshots(created.report.id)
-  assert.equal(history?.snapshots.find((item) => item.sourceId === PREF_ID)?.content.includes('指标提升 10%'), true)
+  assert.equal(history?.snapshots.find((item) => item.sourceId === PREF_ID && item.sourceType === 'resume')?.content.includes('指标提升 10%'), true)
+})
+
+test('归档岗位不进入报告输入，恢复前不能凭失效岗位生成', async () => {
+  await db.update(schema.jobs).set({ archivedAt: new Date(), archiveReason: 'HTTP_410' }).where(eq(schema.jobs.id, JOB_A))
+  const state = await reportState()
+  assert.equal(state.interestedCount, 0)
+  assert.deepEqual(state.diff.added_job_ids, [])
+  await assert.rejects(generateReport(), /NO_INTERESTED_JOBS/)
 })
 
 test('截断和 JSON 校验失败不覆盖上一份成功报告', async () => {

@@ -38,6 +38,17 @@ test('ingest 按来源 URL 幂等插入和跳过', async () => {
   assert.equal((await db.select().from(schema.jobs)).length, 1)
 })
 
+test('ingest 清除来源文本中的 NUL 字符并保持幂等', async () => {
+  const payload = { jobs: [{ title: '虚构 NUL 岗位', company: '虚构公司', source: 'fake', sourceUrl: 'https://example.com/nul', description: '虚构\0 JD', postedAt: '2026-12-08' }] }
+  const first = await app().request('/api/jobs/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+  assert.equal(first.status, 201)
+  assert.deepEqual(await first.json(), { inserted: 1, updated: 0, skipped: 0 })
+  const [row] = await db.select().from(schema.jobs)
+  assert.equal(row.description, '虚构 JD')
+  const second = await app().request('/api/jobs/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+  assert.deepEqual(await second.json(), { inserted: 0, updated: 0, skipped: 1 })
+})
+
 test('ingest 数据库错误只返回脱敏错误码，不泄露 SQL 或岗位 URL', async () => {
   const response = await app().request('/api/jobs/ingest', {
     method: 'POST',

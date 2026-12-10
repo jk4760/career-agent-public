@@ -13,6 +13,7 @@ after(async () => {
 
 const NOW = new Date('2026-11-19T08:00:00.000Z')
 const PREFS: Prefs = {
+  industries: [],
   roles: ['产品经理', '数据分析师'],
   locations: ['上海'],
   salaryMin: 20000,

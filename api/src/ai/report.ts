@@ -63,7 +63,7 @@ const reportSchema = z.object({
 export type ResumeStrategyReport = z.infer<typeof reportSchema>
 
 type SourceRecord = {
-  sourceType: 'resume' | 'material' | 'job'
+  sourceType: 'resume' | 'material' | 'job' | 'preferences'
   sourceId: string
   name: string
   version: string
@@ -86,7 +86,7 @@ async function activeInterestedJobs() {
   const ids = [...latest].filter(([, action]) => action === 'interested').map(([id]) => id)
   if (!ids.length) return []
   const rows = await db.select().from(jobs)
-  return rows.filter((job) => ids.includes(job.id))
+  return rows.filter((job) => !job.archivedAt && ids.includes(job.id))
 }
 
 async function selectionForReports(): Promise<ContextSelection> {
@@ -105,7 +105,7 @@ async function selectionForReports(): Promise<ContextSelection> {
 async function collectSources(selection: ContextSelection): Promise<SourceRecord[]> {
   const context = await assembleContext(selection)
   const sources: SourceRecord[] = context.segments.flatMap((item) =>
-    item.sourceType === 'resume' || item.sourceType === 'material'
+    item.sourceType === 'resume' || item.sourceType === 'material' || item.sourceType === 'preferences'
       ? [{
           sourceType: item.sourceType,
           sourceId: item.sourceId,
@@ -167,6 +167,7 @@ function jobDiff(current: SourceRecord[], previous: SourceRecord[]) {
 
 function snapshotName(row: typeof reportSourceSnapshots.$inferSelect): string {
   if (row.sourceType === 'resume') return '当前简历（个人背景）'
+  if (row.sourceType === 'preferences') return '求职偏好'
   if (row.sourceType === 'job') return row.content.split('\n')[0]
   const title = row.content.split('\n').find((line) => line.startsWith('标题：'))
   return title?.slice(3) ?? ''
@@ -303,13 +304,13 @@ function reportJsonSchema() {
 
 function validateReport(value: unknown, sources: SourceRecord[]): ResumeStrategyReport {
   const report = reportSchema.parse(value)
-  const sourceMap = new Map(sources.map((source) => [source.sourceId, source]))
+  const sourceMap = new Map(sources.map((source) => [`${source.sourceType}:${source.sourceId}`, source]))
   for (const direction of report.directions) {
     for (const reference of [...direction.priority_experiences, ...direction.evidence]) {
-      if (!sourceMap.has(reference.source_id)) throw new Error('REPORT_SOURCE_INVALID')
+      if (!sourceMap.has(`${reference.source_type}:${reference.source_id}`)) throw new Error('REPORT_SOURCE_INVALID')
     }
     direction.evidence = direction.evidence.filter((evidence) => {
-      const source = sourceMap.get(evidence.source_id)
+      const source = sourceMap.get(`${evidence.source_type}:${evidence.source_id}`)
       return source?.content.includes(evidence.text) ?? false
     })
   }

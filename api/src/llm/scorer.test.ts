@@ -13,13 +13,13 @@ for (const name of ['INPUT', 'OUTPUT', 'CACHE_HIT', 'CACHE_WRITE_5M', 'CACHE_WRI
   process.env[`AI_PRICE_FAKE_SCORING_${name}_CNY_PER_MTOK`] = '1'
 }
 
-const { scoreJobWithLLM } = await import('./scorer')
+const { scoreJobWithLLM, runScoring, scoreRunState } = await import('./scorer')
 const { db, client } = await import('../db')
 const schema = await import('../../../db/schema')
 
 const JOB_ID = '00000000-0000-4000-8000-00000000c501'
 const JOB = { id: JOB_ID, title: '虚构岗位', company: '虚构公司', location: '上海', salaryMin: null, salaryMax: null, description: '虚构 JD' }
-const PREFS = { roles: [], locations: [], salaryMin: null, keywordsInclude: [], keywordsExclude: [], experienceMin: null, backgroundText: '虚构背景' }
+const PREFS = { industries: [], roles: [], locations: [], salaryMin: null, keywordsInclude: [], keywordsExclude: [], experienceMin: null, backgroundText: '虚构背景' }
 
 before(async () => {
   await migrate(db, { migrationsFolder: '/app/api/drizzle' })
@@ -103,4 +103,31 @@ test('预算耗尽停止新调用，岗位保持待处理', async () => {
   assert.equal(calls, 0)
   const [job] = await db.select().from(schema.jobs).where(eq(schema.jobs.id, JOB_ID))
   assert.equal(job.llmEval, null)
+})
+
+test('近同时评分第二次为 busy，上游不翻倍，异常后 running 正确释放', async () => {
+  let calls = 0
+  let release: ((response: Response) => void) | undefined
+  globalThis.fetch = async () => {
+    calls += 1
+    return new Promise<Response>((resolve) => { release = resolve })
+  }
+  const first = runScoring(PREFS, { jobIds: [JOB_ID] })
+  await new Promise((resolve) => setImmediate(resolve))
+  const second = await runScoring(PREFS, { jobIds: [JOB_ID] })
+  assert.equal(second.mode, 'busy')
+  for (let index = 0; index < 100 && !release; index++) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  assert.ok(release)
+  release(new Response(JSON.stringify({ choices: [{ message: { content: '{"score":88,"reasons":[],"highlight":"fake"}' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 }))
+  const firstResult = await first
+  assert.equal(firstResult.mode, 'sync')
+  assert.equal(calls, 1)
+  assert.equal(scoreRunState().running, false)
+  assert.equal((await db.select().from(schema.modelUsageRequests)).length, 1)
+
+  globalThis.fetch = async () => { throw new Error('fake upstream failure') }
+  await runScoring(PREFS, { jobIds: [JOB_ID] })
+  assert.equal(scoreRunState().running, false)
 })

@@ -27,6 +27,8 @@ type Draft = {
   dirty: boolean
   state: SaveState
   errorMessage?: string
+  conflict?: Inspiration
+  editorRevision?: number
 }
 
 const EMPTY_DOC = { type: 'doc', content: [{ type: 'paragraph' }] }
@@ -70,12 +72,15 @@ export default function InspirationsPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [conflictId, setConflictId] = useState<string | null>(null)
+  const [conflictSaving, setConflictSaving] = useState(false)
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null)
   const [leaveSaving, setLeaveSaving] = useState(false)
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const chains = useRef(new Map<string, Promise<void>>())
   const revisions = useRef(new Map<string, number>())
   const deleted = useRef(new Set<string>())
+  const conflictCopies = useRef(new Map<string, string>())
 
   const updateDraft = useCallback((id: string, patch: Partial<Draft>) => {
     const current = draftsRef.current[id]
@@ -104,25 +109,29 @@ export default function InspirationsPage() {
           content: draft.content,
           expectedVersion: draft.version,
         })
+        if (deleted.current.has(id)) return
         const stillDirty = (revisions.current.get(id) ?? 0) !== revision
         updateDraft(id, {
           version: saved.version,
           dirty: stillDirty,
           state: stillDirty ? 'saving' : 'saved',
         })
-        if (!deleted.current.has(id)) {
-          setItems((current) => sortItems([
-            saved,
-            ...current.filter((item) => item.id !== id),
-          ]))
-        }
+        setItems((current) => sortItems([
+          saved,
+          ...current.filter((item) => item.id !== id),
+        ]))
       } catch (cause) {
+        if (deleted.current.has(id)) return
         const error = cause as Error & { status?: number; current?: Inspiration }
-        const errorMessage = error.status === 409 ? '检测到其他更新，你的修改仍保留，请重试' : error.message
-        if (error.status === 409 && error.current) {
-          updateDraft(id, { version: error.current.version, dirty: true, state: 'error', errorMessage })
+        if (error.status === 409) {
+          updateDraft(id, {
+            dirty: true,
+            state: 'error',
+            errorMessage: '检测到其他更新，本地内容仍保留，请先处理版本冲突',
+            conflict: error.current,
+          })
         } else {
-          updateDraft(id, { state: 'error', errorMessage })
+          updateDraft(id, { state: 'error', errorMessage: error.message })
         }
       }
     })
@@ -141,17 +150,25 @@ export default function InspirationsPage() {
     void (async () => {
       try {
         const rows = await listInspirations()
-        const next = Object.fromEntries(rows.map((row) => [row.id, {
+        const next = { ...Object.fromEntries(rows.map((row) => [row.id, {
           id: row.id,
           title: row.title,
           content: row.content,
           version: row.version,
           dirty: false,
           state: 'saved' as SaveState,
-        }]))
+        }])), ...draftsRef.current }
         draftsRef.current = next
         setDrafts(next)
-        setItems(sortItems(rows))
+        setItems((current) => {
+          const merged = new Map(rows.filter((row) => !deleted.current.has(row.id)).map((row) => [row.id, row]))
+          for (const item of current) {
+            if (deleted.current.has(item.id)) continue
+            const existing = merged.get(item.id)
+            if (!existing || existing.updatedAt < item.updatedAt) merged.set(item.id, item)
+          }
+          return sortItems([...merged.values()])
+        })
         setSelectedId((current) => current ?? rows[0]?.id ?? null)
       } catch (cause) {
         setLoadError(cause instanceof Error ? cause.message : '灵感读取失败')
@@ -207,11 +224,16 @@ export default function InspirationsPage() {
   const deleteCurrent = async () => {
     if (!confirmDelete || deleting) return
     const id = confirmDelete
+    const draft = draftsRef.current[id]
     setDeleting(true)
     deleted.current.add(id)
     clearTimeout(timers.current.get(id))
     try {
-      if (draftsRef.current[id]?.version !== undefined) await deleteInspiration(id)
+      const isBlankPlaceholder = draft && !draft.dirty && draft.version === undefined && !draft.title.trim() && !textOf(draft.content).trim()
+      if (!isBlankPlaceholder) {
+        await (chains.current.get(id) ?? Promise.resolve()).catch(() => undefined)
+        await deleteInspiration(id)
+      }
       const remaining = items.filter((item) => item.id !== id)
       setItems(remaining)
       const { [id]: _removed, ...rest } = draftsRef.current
@@ -224,6 +246,81 @@ export default function InspirationsPage() {
       setLoadError('删除失败，原条目和内容仍保留，请重试。')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  const loadRemoteConflict = async () => {
+    if (!conflictId || conflictSaving) return
+    const draft = draftsRef.current[conflictId]
+    if (!draft?.conflict) return
+    setConflictSaving(true)
+    try {
+      await (chains.current.get(conflictId) ?? Promise.resolve()).catch(() => undefined)
+      const current = draftsRef.current[conflictId]
+      if (!current?.conflict) return
+      const copyId = conflictCopies.current.get(conflictId) ?? uuid()
+      const previousCopy = draftsRef.current[copyId]
+      const copy = await saveInspiration({
+        id: copyId,
+        title: `${current.title || '无标题灵感'}（本地副本）`,
+        content: current.content,
+        expectedVersion: previousCopy?.version,
+      })
+      conflictCopies.current.set(conflictId, copyId)
+      draftsRef.current = { ...draftsRef.current, [copyId]: { ...copy, dirty: false, state: 'saved' } }
+      setDrafts(draftsRef.current)
+      setItems((currentItems) => sortItems([copy, ...currentItems.filter((item) => item.id !== copyId)]))
+      const remote = current.conflict
+      updateDraft(conflictId, {
+        title: remote.title,
+        content: remote.content,
+        version: remote.version,
+        dirty: false,
+        state: 'saved',
+        errorMessage: undefined,
+        conflict: undefined,
+        editorRevision: (current.editorRevision ?? 0) + 1,
+      })
+      setItems((currentItems) => currentItems.map((item) => item.id === conflictId ? remote : item))
+      setConflictId(null)
+    } catch (cause) {
+      setLoadError(cause instanceof Error ? cause.message : '远端版本加载失败，本地内容仍保留。')
+    } finally {
+      setConflictSaving(false)
+    }
+  }
+
+  const overwriteConflict = async () => {
+    if (!conflictId || conflictSaving) return
+    const draft = draftsRef.current[conflictId]
+    if (!draft?.conflict) return
+    setConflictSaving(true)
+    try {
+      await (chains.current.get(conflictId) ?? Promise.resolve()).catch(() => undefined)
+      const current = draftsRef.current[conflictId]
+      if (!current?.conflict) return
+      const saved = await saveInspiration({
+        id: conflictId,
+        title: current.title,
+        content: current.content,
+        expectedVersion: current.conflict.version,
+      })
+      updateDraft(conflictId, {
+        version: saved.version,
+        dirty: false,
+        state: 'saved',
+        errorMessage: undefined,
+        conflict: undefined,
+        editorRevision: (current.editorRevision ?? 0) + 1,
+      })
+      setItems((currentItems) => sortItems([saved, ...currentItems.filter((item) => item.id !== conflictId)]))
+      setConflictId(null)
+    } catch (cause) {
+      const error = cause as Error & { status?: number; current?: Inspiration }
+      if (error.status === 409 && error.current) updateDraft(conflictId, { conflict: error.current })
+      setLoadError('覆盖失败，本地内容和远端版本仍保留，请重新确认。')
+    } finally {
+      setConflictSaving(false)
     }
   }
 
@@ -248,6 +345,7 @@ export default function InspirationsPage() {
   }
 
   const selected = selectedId ? drafts[selectedId] : null
+  const activeConflict = conflictId ? drafts[conflictId] : null
   const filtered = items.filter((item) => {
     const draft = drafts[item.id]
     const query = search.trim().toLowerCase()
@@ -312,16 +410,17 @@ export default function InspirationsPage() {
 
         <section className="flex min-h-0 min-w-0 flex-1">
           {Object.values(drafts).map((draft) => (
-            <div key={draft.id} className={cn('mx-auto flex h-full min-h-0 w-full max-w-[808px] flex-col px-6 py-8', selectedId !== draft.id && 'hidden')}>
+            <div key={`${draft.id}:${draft.editorRevision ?? 0}`} className={cn('mx-auto flex h-full min-h-0 w-full max-w-[808px] flex-col px-6 py-8', selectedId !== draft.id && 'hidden')}>
               <InspirationEditor
                 title={draft.title}
                 content={draft.content}
                 state={draft.state}
                 errorMessage={draft.errorMessage}
+                hasConflict={Boolean(draft.conflict)}
                 autoFocus={!draft.title && !textOf(draft.content)}
                 onTitleChange={(value) => markDirty(draft.id, { title: value })}
                 onContentChange={(value) => markDirty(draft.id, { content: value })}
-                onRetry={() => void saveNow(draft.id)}
+                onRetry={() => { if (draft.conflict) setConflictId(draft.id); else void saveNow(draft.id) }}
                 onDelete={() => setConfirmDelete(draft.id)}
               />
             </div>
@@ -348,6 +447,25 @@ export default function InspirationsPage() {
             <AlertDialogAction className="bg-destructive text-white hover:bg-destructive/90" disabled={deleting} onClick={() => void deleteCurrent()}>
               {deleting ? <LoaderCircle className="animate-spin" /> : <X />}删除
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={activeConflict !== null} onOpenChange={(open) => { if (!open) setConflictId(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>检测到其他更新</AlertDialogTitle>
+            <AlertDialogDescription>
+              远端版本为 v{activeConflict?.conflict?.version}：{activeConflict?.conflict?.title || '无标题灵感'}。本地未保存内容仍保留，普通重试不会覆盖远端。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="max-h-48 overflow-y-auto rounded-md bg-muted p-3 text-sm whitespace-pre-wrap">
+            {textOf(activeConflict?.conflict?.content) || '远端暂无正文'}
+          </div>
+          <AlertDialogFooter className="flex-col-reverse sm:flex-row sm:justify-end">
+            <Button variant="ghost" disabled={conflictSaving} onClick={() => setConflictId(null)}>继续编辑</Button>
+            <Button variant="outline" disabled={conflictSaving} onClick={() => void loadRemoteConflict()}>加载远端并保留本地副本</Button>
+            <Button disabled={conflictSaving} onClick={() => void overwriteConflict()}>用我的内容覆盖远端</Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

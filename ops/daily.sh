@@ -2,6 +2,7 @@
 # NextCareer M4 编排唯一入口（§3.5 执行层）
 #   daily.sh collect-and-push   早 8:30：采集 → 评分 → 推送
 #   daily.sh push-only          晚 17:30：只推不采
+#   daily.sh validate-jobs      每月 1/15 日：校验并归档明确失效的岗位
 #   daily.sh status             只读巡检：最近一次采集/评分/推送状态
 # flock 防重入；日志落盘 ops/logs/ops-YYYYMMDD.log；失败非零退出 + 同群 ⚠️ 告警
 set -euo pipefail
@@ -70,6 +71,18 @@ cmd_push_only() {
   log "== push-only 结束（成功）=="
 }
 
+cmd_validate_jobs() {
+  log "== validate-jobs 开始 =="
+  local validate_resp
+  if ! validate_resp=$(curl -fsS -m 7200 -X POST "$API/internal/validate-jobs" \
+      -H 'Content-Type: application/json' -d '{}'); then
+    die "失效岗位校验失败（未确认下线的岗位保持原状态）"
+  fi
+  log "失效岗位校验完成：$validate_resp"
+  printf '%s\n' "$validate_resp" | python3 -m json.tool
+  log "== validate-jobs 结束（成功）=="
+}
+
 cmd_status() {
   echo "== NextCareer ops status（只读）=="
   echo "-- 采集（jobs 表）--"
@@ -87,7 +100,7 @@ cmd_status() {
 main() {
   local cmd="${1:-}"
   case "$cmd" in
-    collect-and-push|push-only)
+    collect-and-push|push-only|validate-jobs)
       exec 9>"$LOCK_FILE"
       if command -v flock >/dev/null 2>&1; then
         if ! flock -n 9; then
@@ -104,7 +117,7 @@ main() {
       cmd_status
       ;;
     *)
-      echo "用法: $0 {collect-and-push|push-only|status}" >&2
+      echo "用法: $0 {collect-and-push|push-only|validate-jobs|status}" >&2
       exit 64
       ;;
   esac

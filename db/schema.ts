@@ -30,6 +30,9 @@ export const jobs = pgTable('jobs', {
   description: text('description'),
   postedAt: date('posted_at'),
   collectedAt: timestamp('collected_at', { withTimezone: true }).notNull().defaultNow(),
+  lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  archiveReason: text('archive_reason'),
   dedupKey: text('dedup_key').notNull().unique(),
   /** M4：LLM 主导分缓存；NULL = 未评分/评分失败（走规则分降级） */
   llmEval: jsonb('llm_eval').$type<{

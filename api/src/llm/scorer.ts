@@ -230,68 +230,74 @@ export async function runScoring(
   opts: { jobIds?: string[]; sinceDays?: number; all?: boolean; async?: boolean },
 ): Promise<{ started: number; mode: 'sync' | 'async' | 'busy'; scored?: number; failed?: number }> {
   if (state.running) return { started: 0, mode: 'busy' }
-  const picked = await pickTargets(opts)
-  const deferred = Math.max(0, picked.length - MAX_PER_RUN)
-  const targets = picked.slice(0, MAX_PER_RUN)
-  if (deferred > 0) console.log(`[llm] 单次上限 ${MAX_PER_RUN} 条：deferred=${deferred} 条，留待下次`)
-  console.log(`[llm] 本次评分目标 ${targets.length} 条`)
-  if (!targets.length) return { started: 0, mode: opts.async ? 'async' : 'sync', scored: 0, failed: 0 }
+  state.running = true
+  state.startedAt = new Date().toISOString()
+  state.finishedAt = null
+  state.lastError = null
+  try {
+    const picked = (await pickTargets(opts)).filter((row) => !row.archivedAt)
+    const deferred = Math.max(0, picked.length - MAX_PER_RUN)
+    const targets = picked.slice(0, MAX_PER_RUN)
+    if (deferred > 0) console.log(`[llm] 单次上限 ${MAX_PER_RUN} 条：deferred=${deferred} 条，留待下次`)
+    console.log(`[llm] 本次评分目标 ${targets.length} 条`)
+    if (!targets.length) return { started: 0, mode: opts.async ? 'async' : 'sync', scored: 0, failed: 0 }
 
-  const execute = async () => {
-    state.running = true
-    state.total = targets.length
-    state.done = 0
-    state.scored = 0
-    state.failed = 0
-    state.startedAt = new Date().toISOString()
-    state.finishedAt = null
-    state.lastError = null
-    for (const job of targets) {
-      try {
-        const { result, error } = await scoreJobWithLLM(job, prefs)
-        if (result) {
-          await db
-            .update(jobs)
-            .set({
-              llmEval: {
-                score: result.score,
-                reasons: result.reasons,
-                highlight: result.highlight,
-                prompt_version: PROMPT_VERSION,
-                scored_at: new Date().toISOString(),
-              },
-            })
-            .where(eq(jobs.id, job.id))
-          state.scored += 1
-        } else {
-          state.failed += 1 // 降级：llm_eval 保持 NULL，按规则分排序
-          state.lastError = error ?? 'unknown'
-          console.error(`[llm] 评分失败 job=${job.id}：${state.lastError}`)
+    const execute = async () => {
+      state.total = targets.length
+      state.done = 0
+      state.scored = 0
+      state.failed = 0
+      state.startedAt = new Date().toISOString()
+      state.finishedAt = null
+      state.lastError = null
+      for (const job of targets) {
+        try {
+          const { result, error } = await scoreJobWithLLM(job, prefs)
+          if (result) {
+            await db
+              .update(jobs)
+              .set({
+                llmEval: {
+                  score: result.score,
+                  reasons: result.reasons,
+                  highlight: result.highlight,
+                  prompt_version: PROMPT_VERSION,
+                  scored_at: new Date().toISOString(),
+                },
+              })
+              .where(eq(jobs.id, job.id))
+            state.scored += 1
+          } else {
+            state.failed += 1
+            state.lastError = error ?? 'unknown'
+            console.error(`[llm] 评分失败 job=${job.id}：${state.lastError}`)
+          }
+        } catch (e) {
+          state.failed += 1
+          state.lastError = e instanceof Error ? e.message : String(e)
+          console.error(`[llm] 评分异常 job=${job.id}: ${state.lastError}`)
         }
-      } catch (e) {
-        state.failed += 1
-        state.lastError = e instanceof Error ? e.message : String(e)
-        console.error(`[llm] 评分异常 job=${job.id}: ${state.lastError}`)
+        state.done += 1
+        if (state.done % 20 === 0) {
+          console.log(`[llm] 评分进度 ${state.done}/${state.total}（成功 ${state.scored} 失败 ${state.failed}）`)
+        }
+        if (state.lastError === 'BUDGET_EXCEEDED' || state.lastError === 'BUDGET_CONFIG_MISSING') {
+          console.log(`[llm] ${state.lastError}：停止本轮新评分，未评分岗位留待后续运行`)
+          break
+        }
+        await new Promise((r) => setTimeout(r, PACE_MS))
       }
-      state.done += 1
-      if (state.done % 20 === 0) {
-        console.log(`[llm] 评分进度 ${state.done}/${state.total}（成功 ${state.scored} 失败 ${state.failed}）`)
-      }
-      if (state.lastError === 'BUDGET_EXCEEDED' || state.lastError === 'BUDGET_CONFIG_MISSING') {
-        console.log(`[llm] ${state.lastError}：停止本轮新评分，未评分岗位留待后续运行`)
-        break
-      }
-      await new Promise((r) => setTimeout(r, PACE_MS))
+      console.log(`[llm] 评分完成：${state.scored} 成功 / ${state.failed} 失败（共 ${state.total}）`)
     }
+
+    if (opts.async) {
+      void execute()
+      return { started: targets.length, mode: 'async' }
+    }
+    await execute()
+    return { started: targets.length, mode: 'sync', scored: state.scored, failed: state.failed }
+  } finally {
     state.running = false
     state.finishedAt = new Date().toISOString()
-    console.log(`[llm] 评分完成：${state.scored} 成功 / ${state.failed} 失败（共 ${state.total}）`)
   }
-
-  if (opts.async) {
-    void execute()
-    return { started: targets.length, mode: 'async' }
-  }
-  await execute()
-  return { started: targets.length, mode: 'sync', scored: state.scored, failed: state.failed }
 }

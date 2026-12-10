@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm'
 import { db } from './db'
 
 export interface Prefs {
+  industries: string[]
   roles: string[]
   locations: string[]
   salaryMin: number | null
@@ -25,6 +26,7 @@ export interface JobRow {
   description: string | null
   postedAt: string | null
   collectedAt: Date
+  archivedAt?: Date | null
   llmEval: {
     score: number
     reasons: string[]

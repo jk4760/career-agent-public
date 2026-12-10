@@ -15,6 +15,7 @@ const { actualMicros, cnyToMicros, microsToCny, reserveMicros } = await import('
 const {
   getBudgetStatus,
   reserveModelCall,
+  releaseModelCall,
   settleModelCall,
   shanghaiDate,
 } = await import('./budget')
@@ -86,6 +87,22 @@ test('真实 usage 结算释放多余预留，usage 缺失按预留保守结算'
   const [conservative] = await db.select().from(modelUsageRequests).where(eq(modelUsageRequests.requestId, second.requestId))
   assert.equal(conservative.actualAmount, conservative.reservedAmount)
   assert.equal(conservative.status, 'conservative')
+})
+
+test('并发结算与重复释放只调整一次日预算且台账一致', async () => {
+  const first = await reserveModelCall({ purpose: 'other', provider: 'fake', model: 'fake-budget', estimatedInputTokens: 1000, maxCompletionTokens: 1000, businessId: 'm5-budget-test-concurrent-settle' })
+  const usage = { inputTokens: 100, cacheHitTokens: 0, cacheWriteTokens: 0, outputTokens: 100, cacheTtl: '5m' as const }
+  await Promise.all([
+    settleModelCall({ requestId: first.requestId, usage }),
+    settleModelCall({ requestId: first.requestId, usage }),
+  ])
+  await Promise.all([releaseModelCall(first.requestId), releaseModelCall(first.requestId)])
+  const [request] = await db.select().from(modelUsageRequests).where(eq(modelUsageRequests.requestId, first.requestId))
+  const [day] = await db.select().from(modelBudgetDays).where(eq(modelBudgetDays.budgetDate, request.budgetDate))
+  assert.equal(request.actualAmount, '0.000200')
+  const ledger = await db.select().from(modelUsageRequests).where(eq(modelUsageRequests.budgetDate, request.budgetDate))
+  const expectedTotal = ledger.reduce((sum, item) => sum + Number(item.actualAmount ?? item.reservedAmount), 0)
+  assert.ok(Math.abs(Number(day.totalAmount) - expectedTotal) < 0.000001)
 })
 
 test('Asia/Shanghai 自然日跨日重置', () => {

@@ -15,7 +15,7 @@ const { generateReport } = await import('./report')
 const PREF_ID = '00000000-0000-4000-8000-00000000f601'
 const JOB_ID = '00000000-0000-4000-8000-00000000f602'
 const JOB = { id: JOB_ID, title: '虚构 AI 产品经理', company: '虚构公司', location: '上海', salaryMin: null, salaryMax: null, description: '虚构 JD' }
-const PREFS = { roles: [], locations: [], salaryMin: null, keywordsInclude: [], keywordsExclude: [], experienceMin: null, backgroundText: '虚构简历正文' }
+const PREFS = { industries: [], roles: [], locations: [], salaryMin: null, keywordsInclude: [], keywordsExclude: [], experienceMin: null, backgroundText: '虚构简历正文' }
 
 before(async () => {
   await migrate(db, { migrationsFolder: '/app/api/drizzle' })
