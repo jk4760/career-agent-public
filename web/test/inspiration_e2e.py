@@ -75,7 +75,31 @@ try:
 
             page.reload()
             page.get_by_text(TITLE, exact=True).first.wait_for(timeout=15000)
-            page.get_by_role("button", name="更多操作", exact=True).click()
+            updated_body = BODY + " 保存失败重试后仍保留。"
+            attempts = []
+
+            def fail_first_update(route):
+                if route.request.method == "POST" and not attempts:
+                    attempts.append(1)
+                    route.fulfill(status=500, content_type="application/json", body='{"error":"fake autosave failure"}')
+                else:
+                    route.continue_()
+
+            page.route("**/api/inspirations", fail_first_update)
+            page.locator('[aria-label="灵感正文"]:visible').fill(updated_body)
+            retry = page.get_by_role("button", name="重试", exact=True)
+            retry.wait_for(timeout=15000)
+            assert page.locator('[aria-label="灵感正文"]:visible').inner_text() == updated_body
+            retry.click()
+            page.locator('span:visible:text("已自动保存")').first.wait_for(timeout=15000)
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                record = find_record()
+                if record and text_content(record["content"]) == updated_body:
+                    break
+                time.sleep(0.25)
+            assert find_record() and text_content(find_record()["content"]) == updated_body
+
             page.get_by_role("button", name="删除灵感", exact=True).click()
             dialog = page.get_by_role("alertdialog")
             dialog.get_by_role("button", name="删除", exact=True).click()

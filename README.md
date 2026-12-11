@@ -117,4 +117,6 @@ ops/check-public-safety.sh
 
 API 测试需要单独配置的隔离测试数据库和 fake provider，不得使用真实个人数据库。公开推送前应确认安全脚本没有当前文件或历史阻断项。
 
-灵感库另提供真实 UI 回归：`ops/test-inspirations-e2e.sh`。该脚本连接本机真实 API，强制延迟首次列表响应，验证新建草稿不会被加载结果覆盖，并检查自动保存、数据库读取、刷新和删除闭环。需要本机已安装 Python Playwright；每次创建唯一测试记录并清理，不得指向生产数据库。
+灵感库另提供真实 UI 回归：`ops/test-inspirations-e2e.sh`。该脚本连接本机真实 API，强制延迟首次列表响应，验证新建草稿不会被加载结果覆盖，并检查自动保存、失败重试、数据库读取、刷新和删除闭环。需要本机已安装 Python Playwright；每次创建唯一测试记录并清理，不得指向生产数据库。
+
+其他真实 UI 回归：`ops/test-inspiration-races-e2e.sh`（5 个保存／删除竞态）、`ops/test-questions-e2e.sh`（可见删除、失败保留与重试）、`ops/test-feedback-e2e.sh`（反馈失败持续提示与重试）。这些脚本同样只创建唯一虚构测试记录并清理。

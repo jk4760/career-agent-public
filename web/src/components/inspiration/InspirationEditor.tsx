@@ -14,7 +14,6 @@ import {
   ChevronDown,
   Italic as ItalicIcon,
   LoaderCircle,
-  MoreHorizontal,
   Redo2,
   Trash2,
   Undo2,
@@ -90,7 +89,6 @@ export function InspirationEditor({ title, content, state, errorMessage, hasConf
   const [colorMenu, setColorMenu] = useState(false)
   const [customColor, setCustomColor] = useState('#2563eb')
   const [colorError, setColorError] = useState(false)
-  const [deleteMenu, setDeleteMenu] = useState(false)
   const editorRef = useRef<Editor | null>(null)
   const composingRef = useRef(false)
   const editor = useEditor({
@@ -171,22 +169,15 @@ export function InspirationEditor({ title, content, state, errorMessage, hasConf
           value={title}
           onChange={(event) => onTitleChange(event.target.value)}
         />
-        <div className="relative shrink-0">
-          <Button variant="ghost" size="icon-sm" aria-label="更多操作" onClick={() => setDeleteMenu((value) => !value)}>
-            <MoreHorizontal />
-          </Button>
-          {deleteMenu && (
-            <div className="absolute top-9 right-0 z-30 w-36 rounded-md border bg-white p-1 shadow-lg">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded px-2.5 py-2 text-sm text-destructive hover:bg-destructive/10"
-                onClick={() => { setDeleteMenu(false); onDelete() }}
-              >
-                <Trash2 className="size-4" />删除灵感
-              </button>
-            </div>
-          )}
-        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="删除灵感"
+          className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          onClick={onDelete}
+        >
+          <Trash2 />删除灵感
+        </Button>
       </div>
 
       <div className="sticky top-0 z-20 mt-5 flex flex-wrap items-center gap-1 border-y bg-white py-2">

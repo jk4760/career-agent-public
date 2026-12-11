@@ -79,6 +79,8 @@ export default function QuestionsPage() {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [formOpen, setFormOpen] = useState(false)
   const [deleting, setDeleting] = useState<InterviewQuestion | null>(null)
+  const [deletePending, setDeletePending] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const answerRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -199,11 +201,24 @@ export default function QuestionsPage() {
   }
 
   const handleDelete = async () => {
-    if (!deleting) return
-    await repo.deleteQuestion(deleting.id)
-    setQuestions((current) => current.filter((question) => question.id !== deleting.id))
-    if (deleting.id === selectedId) setSelectedId(null)
-    setDeleting(null)
+    if (!deleting || deletePending) return
+    const id = deleting.id
+    setDeletePending(true)
+    setDeleteError(null)
+    try {
+      await repo.deleteQuestion(id)
+      setQuestions((current) => current.filter((question) => question.id !== id))
+      if (id === selectedId) {
+        const index = categoryQuestions.findIndex((question) => question.id === id)
+        const neighbor = categoryQuestions[index + 1] ?? categoryQuestions[index - 1]
+        setSelectedId(neighbor?.id ?? null)
+      }
+      setDeleting(null)
+    } catch {
+      setDeleteError('删除失败，问题仍保留。请重试。')
+    } finally {
+      setDeletePending(false)
+    }
   }
 
   const applyMarkdown = (type: 'heading' | 'bold' | 'italic' | 'list' | 'quote' | 'link') => {
@@ -428,12 +443,12 @@ export default function QuestionsPage() {
                     </Button>
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="sm"
                       aria-label="删除当前问题"
-                      title="删除问题"
-                      onClick={() => setDeleting(selected)}
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => { setDeleteError(null); setDeleting(selected) }}
                     >
-                      <Trash2 className="text-muted-foreground hover:text-destructive" />
+                      <Trash2 />删除问题
                     </Button>
                   </span>
                 </div>
@@ -689,7 +704,10 @@ export default function QuestionsPage() {
       <AlertDialog
         open={deleting !== null}
         onOpenChange={(open) => {
-          if (!open) setDeleting(null)
+          if (!open && !deletePending) {
+            setDeleting(null)
+            setDeleteError(null)
+          }
         }}
       >
         <AlertDialogContent>
@@ -699,9 +717,16 @@ export default function QuestionsPage() {
               「{deleting?.question}」删除后不可恢复，其与故事的关联关系随之消失。
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>删除</AlertDialogAction>
+            <AlertDialogCancel disabled={deletePending}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-white hover:bg-destructive/90"
+              disabled={deletePending}
+              onClick={() => void handleDelete()}
+            >
+              {deletePending ? '删除中…' : deleteError ? '重试删除' : '删除'}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

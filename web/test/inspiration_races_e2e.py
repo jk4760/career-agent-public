@@ -53,7 +53,6 @@ async def new_draft(page, title, text):
 
 
 async def delete_current(page):
-    await page.get_by_role("button", name="更多操作", exact=True).click()
     await page.get_by_role("button", name="删除灵感", exact=True).click()
     await page.get_by_role("alertdialog").get_by_role("button", name="删除", exact=True).click()
 

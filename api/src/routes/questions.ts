@@ -51,8 +51,17 @@ export const questionsRoute = new Hono()
     return c.json(saved)
   })
 
-  // deleteQuestion(id)
+  // deleteQuestion(id)：同时清理 AI 保存来源，保留其他问题与素材
   .delete('/:id', async (c) => {
-    await db.delete(interviewQuestions).where(eq(interviewQuestions.id, c.req.param('id')))
+    const id = z.string().uuid().safeParse(c.req.param('id'))
+    if (!id.success) return c.json({ error: 'invalid question id' }, 400)
+    const deleted = await db.transaction(async (tx) => {
+      await tx.delete(aiMessageSaves).where(and(
+        eq(aiMessageSaves.targetType, 'question'),
+        eq(aiMessageSaves.targetId, id.data),
+      ))
+      return tx.delete(interviewQuestions).where(eq(interviewQuestions.id, id.data)).returning({ id: interviewQuestions.id })
+    })
+    if (!deleted.length) return c.json({ error: 'question not found' }, 404)
     return c.json({ ok: true })
   })
