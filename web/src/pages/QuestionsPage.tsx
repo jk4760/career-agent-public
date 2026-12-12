@@ -313,7 +313,7 @@ export default function QuestionsPage() {
                 <span
                   className={cn(
                     'rounded bg-muted px-1.5 text-[11px] text-muted-foreground tabular-nums',
-                    active && 'bg-blue-100 text-blue-700',
+                    active && 'bg-accent text-accent-foreground',
                   )}
                 >
                   {byCategory.get(category)?.length ?? 0}
@@ -364,7 +364,7 @@ export default function QuestionsPage() {
                       type="button"
                       className={cn(
                         'relative flex w-full cursor-pointer flex-col gap-1.5 border-b px-4 py-3.5 text-left outline-none transition-colors last:border-0 hover:bg-slate-50/80 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50',
-                        active && 'bg-blue-50/70',
+                        active && 'bg-accent/70',
                       )}
                       onClick={() =>
                         discardAnd(() => {
@@ -382,7 +382,7 @@ export default function QuestionsPage() {
                       <span
                         className={cn(
                           'line-clamp-2 text-[13px] font-medium leading-snug',
-                          active ? 'text-blue-950' : 'text-slate-700',
+                          active ? 'text-foreground' : 'text-slate-700',
                         )}
                       >
                         {question.question}
@@ -682,7 +682,7 @@ export default function QuestionsPage() {
                   <Button onClick={handleSave} disabled={saveState === 'saving' || !draft.question.trim()}>
                     <Save />
                     保存回答
-                    <kbd className="ml-1 rounded bg-blue-500 px-1 text-[10px] font-normal">⌘ S</kbd>
+                    <kbd className="ml-1 rounded bg-primary px-1 text-[10px] font-normal">⌘ S</kbd>
                   </Button>
                 </div>
               </>
@@ -691,7 +691,7 @@ export default function QuestionsPage() {
         </div>
       </section>
       <p className="mt-3 text-xs text-muted-foreground">
-        修改保存在问题库；关联的故事可在素材库中继续维护。
+        修改保存在问题库；关联的故事可在项目库中继续维护。
       </p>
 
       <QuestionForm

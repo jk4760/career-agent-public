@@ -63,7 +63,7 @@ export function NewConversationDialog({ open, catalog, onCancel, onCreate }: Pro
                 <input
                   type="radio"
                   name="conversation-model"
-                  className="mt-1 size-4 shrink-0 accent-[#2563eb]"
+                  className="mt-1 size-4 shrink-0 accent-primary"
                   value={item.id}
                   checked={selectedId === item.id}
                   disabled={disabled || creating}

@@ -1,0 +1,112 @@
+import { useEffect, useState } from 'react'
+import { Plus, X } from 'lucide-react'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Textarea } from '@/components/ui/textarea'
+import { useRepository } from '@/lib/repository'
+import type { Preferences } from '@/types'
+
+const CITIES = ['上海', '北京', '杭州', '深圳', '广州', '远程']
+
+function parseList(value: string) {
+  return value.split(/[,，]/).map((item) => item.trim()).filter(Boolean)
+}
+
+function ChipInput({ label, values, onChange, placeholder, presets }: { label: string; values: string[]; onChange: (values: string[]) => void; placeholder: string; presets?: string[] }) {
+  const [input, setInput] = useState('')
+  const add = (value: string) => {
+    const next = value.trim()
+    if (!next || values.some((item) => item.toLowerCase() === next.toLowerCase()) || values.length >= 20) return
+    onChange([...values, next])
+    setInput('')
+  }
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <div className="flex flex-wrap gap-1.5 rounded-md border p-2">
+        {values.map((value) => <span key={value} className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs text-accent-foreground">{value}<button type="button" aria-label={`删除 ${value}`} onClick={() => onChange(values.filter((item) => item !== value))}><X className="size-3" /></button></span>)}
+        <Input className="h-7 min-w-28 flex-1 border-0 p-0 shadow-none focus-visible:ring-0" value={input} placeholder={placeholder} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(input) } }} />
+      </div>
+      <p className="text-xs text-muted-foreground">回车添加，点击 ✕ 删除；最多 20 个。</p>
+      {presets && <div className="flex flex-wrap gap-1">{presets.filter((item) => !values.includes(item)).map((item) => <Button key={item} type="button" size="sm" variant="outline" onClick={() => add(item)}><Plus />{item}</Button>)}</div>}
+    </div>
+  )
+}
+
+export function PreferencesDrawer({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const repo = useRepository()
+  const [original, setOriginal] = useState<Preferences | null>(null)
+  const [form, setForm] = useState<Preferences | null>(null)
+  const [industries, setIndustries] = useState('')
+  const [roles, setRoles] = useState('')
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) {
+      setOriginal(null)
+      setForm(null)
+      return
+    }
+    if (original) return
+    setSaved(false)
+    setError(null)
+    void repo.getPreferences().then((prefs) => {
+      setOriginal(prefs)
+      setForm(prefs)
+      setIndustries(prefs.industries.join(', '))
+      setRoles(prefs.roles.join(', '))
+    })
+  }, [open, repo, original])
+
+  const comparable = (prefs: Preferences | null) => prefs ? JSON.stringify({ ...prefs, updatedAt: '' }) : ''
+  const dirty = Boolean(form && original && (comparable(form) !== comparable(original) || industries !== original.industries.join(', ') || roles !== original.roles.join(', ')))
+  const requestClose = () => { if (dirty) setConfirmClose(true); else onOpenChange(false) }
+  const update = (patch: Partial<Preferences>) => { setForm((current) => current ? { ...current, ...patch } : current); setSaved(false) }
+  const save = async () => {
+    if (!form) return
+    setSaving(true)
+    setError(null)
+    try {
+      const savedPrefs = await repo.savePreferences({ ...form, industries: parseList(industries), roles: parseList(roles), backgroundText: form.backgroundText?.trim() || null })
+      setOriginal(savedPrefs)
+      setForm(savedPrefs)
+      setIndustries(savedPrefs.industries.join(', '))
+      setRoles(savedPrefs.roles.join(', '))
+      setSaved(true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '保存失败，请重试')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <Sheet open={open} onOpenChange={(next) => { if (!next) requestClose(); else onOpenChange(true) }}>
+        <SheetContent className="w-full max-w-[480px]">
+          <SheetHeader><SheetTitle>推荐设置</SheetTitle><SheetDescription>持久化偏好会影响后续筛选、评分与推送。</SheetDescription></SheetHeader>
+          {!form ? <p className="p-4 text-sm text-muted-foreground">加载中…</p> : (
+            <div className="flex-1 space-y-5 overflow-y-auto p-4">
+              <section className="space-y-2"><div className="flex items-center justify-between"><Label>个人背景</Label><span className="text-xs text-muted-foreground">{form.backgroundText?.trim().length ?? 0} / 建议 300–500 字</span></div><Textarea className="min-h-36" value={form.backgroundText ?? ''} onChange={(event) => update({ backgroundText: event.target.value })} placeholder="教育背景、核心经历与量化成果、求职方向与偏好。" /></section>
+              <ChipInput label="目标城市" values={form.locations} onChange={(locations) => update({ locations })} placeholder="＋添加城市" presets={CITIES} />
+              <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>薪资底线（元/月）</Label><Input type="number" min={0} value={form.salaryMin ?? ''} onChange={(event) => update({ salaryMin: event.target.value === '' ? null : Number(event.target.value) })} /></div><div className="space-y-2"><Label>经验要求上限（年）</Label><Input type="number" min={0} value={form.experienceMin ?? ''} onChange={(event) => update({ experienceMin: event.target.value === '' ? null : Number(event.target.value) })} /></div></div>
+              <ChipInput label="包含关键词" values={form.keywordsInclude} onChange={(keywordsInclude) => update({ keywordsInclude })} placeholder="回车添加" />
+              <ChipInput label="排除关键词" values={form.keywordsExclude} onChange={(keywordsExclude) => update({ keywordsExclude })} placeholder="回车添加" />
+              <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>目标行业</Label><Input value={industries} onChange={(event) => { setIndustries(event.target.value); setSaved(false) }} placeholder="逗号分隔" /></div><div className="space-y-2"><Label>目标职能</Label><Input value={roles} onChange={(event) => { setRoles(event.target.value); setSaved(false) }} placeholder="逗号分隔" /></div></div>
+              <section className="rounded-lg border bg-muted/40 p-3"><h3 className="text-sm font-medium">推荐规则权重</h3><p className="mt-2 text-xs text-muted-foreground">LLM 主导匹配分 · 规则分降级 · 反馈调整</p><p className="mt-2 text-xs leading-relaxed text-muted-foreground">权重由『学习建议』根据你的反馈数据提案调整，确认后生效</p><Button className="mt-3" size="sm" variant="outline" disabled>学习建议 · 规划中</Button></section>
+              {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+            </div>
+          )}
+          <SheetFooter className="flex-col items-stretch gap-2"><p className="text-xs leading-relaxed text-muted-foreground">仅当偏好字段发生变化才会触发重评（近 60 天岗位，后台进行）</p><div className="flex justify-end gap-2"><Button variant="outline" onClick={requestClose}>关闭</Button><Button onClick={() => void save()} disabled={!form || saving || !dirty}>{saving ? '保存中…' : saved ? '已保存' : '保存偏好'}</Button></div></SheetFooter>
+        </SheetContent>
+      </Sheet>
+      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle><AlertDialogDescription>推荐设置尚未保存，关闭后修改将丢失。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>继续编辑</AlertDialogCancel><AlertDialogAction onClick={() => { setConfirmClose(false); onOpenChange(false) }}>放弃修改并关闭</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    </>
+  )
+}

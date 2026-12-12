@@ -1,46 +1,22 @@
-/**
- * NextCareer Logo「折线 N」（§10.8）：字母 N 的最后一笔延伸为增长箭头，
- * 箭头终点节点 = AI 落点。N 深藏青，增长线亮蓝。随用随缩放。
- */
-export function LogoMark({
-  size = 20,
-  variant = 'light',
-  className,
-}: {
-  size?: number
-  /** light = 浅色底（默认）；dark = 深色底（N 与节点换白/浅蓝） */
-  variant?: 'light' | 'dark'
-  className?: string
-}) {
-  const n = variant === 'light' ? '#0F172A' : '#FFFFFF'
-  const blue = variant === 'light' ? '#2563EB' : '#3B82F6'
-  const nodeRing = variant === 'light' ? '#FFFFFF' : '#0F172A'
+/** Compact Strata lockup for the 232px desktop sidebar. */
+export function LogoMark() {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 72 72"
-      fill="none"
-      className={className}
-      role="img"
-      aria-label="NextCareer"
-    >
-      <path
-        d="M14 56 L14 18 L40 56 L40 18"
-        stroke={n}
-        strokeWidth="7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M40 44 L58 20" stroke={blue} strokeWidth="7" strokeLinecap="round" />
-      <path
-        d="M60 32 L60 16 L46 18"
-        stroke={blue}
-        strokeWidth="7"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="58" cy="20" r="5" fill={blue} stroke={nodeRing} strokeWidth="2.5" />
-    </svg>
+    <div role="img" aria-label="Strata 跬步" className="relative h-16 w-40 text-foreground">
+      <svg aria-hidden="true" viewBox="0 0 160 46" className="absolute inset-x-0 top-0 w-full">
+        <defs>
+          <linearGradient id="strata-mist" x2="0" y2="1">
+            <stop stopColor="#b9e4d8" />
+            <stop offset="1" stopColor="#7fb8a6" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <g fill="url(#strata-mist)">
+          <path opacity=".36" d="M1 35Q20 22 32 18C45 13 52 23 65 23L90 42H1Z" />
+          <path opacity=".55" d="M18 38C47 36 63 8 78 10S104 25 143 38Z" />
+          <path d="M40 42C77 39 96 4 113 4S141 22 160 32V45Z" />
+          <path opacity=".68" d="M0 43Q48 15 72 25T150 44Z" />
+        </g>
+      </svg>
+      <span aria-hidden="true" className="absolute bottom-0 left-0 text-[36px] leading-none font-black tracking-[-0.045em]">Strata</span>
+    </div>
   )
 }

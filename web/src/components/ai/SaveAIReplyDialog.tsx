@@ -121,7 +121,7 @@ export function SaveAIReplyDialog({ message, targetType, sourceQuestion, materia
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{targetType === 'material' ? '保存为素材' : '保存为问答'}</DialogTitle>
-          <DialogDescription>AI 生成草稿，编辑并确认后才会写入{targetType === 'material' ? '素材库' : '问题库'}。保存过程不调用模型。</DialogDescription>
+          <DialogDescription>AI 生成草稿，编辑并确认后才会写入{targetType === 'material' ? '项目库' : '问题库'}。保存过程不调用模型。</DialogDescription>
         </DialogHeader>
         {saved ? (
           <div className="space-y-3 rounded-md bg-emerald-50 p-4 text-sm text-emerald-900">

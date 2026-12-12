@@ -240,7 +240,7 @@ export function MaterialForm({
                   }}
                 />
               </div>
-              <p className="text-xs text-muted-foreground">用于素材库顶部的「故事方向」筛选，可回车添加多个。</p>
+              <p className="text-xs text-muted-foreground">用于项目库顶部的「故事方向」筛选，可回车添加多个。</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="m-project">所属项目 *</Label>

@@ -40,10 +40,10 @@
     --color-foreground: var(--foreground);
     --color-background: var(--background);
     /* 状态色（开工上下文 §10.1） */
-    --color-status-new: #d97706;
-    --color-status-interested: #059669;
-    --color-status-pass: #94a3b8;
-    --color-status-applied: #2563eb;
+    --color-status-new: #985405;
+    --color-status-interested: #096446;
+    --color-status-pass: #596572;
+    --color-status-applied: #52548b;
     /* 圆角：控件 6px，卡片/弹窗 8px，禁止更大 */
     --radius-sm: 4px;
     --radius-md: 6px;
@@ -55,39 +55,39 @@
 }
 
 :root {
-    --background: #f8fafc;
-    --foreground: #0f172a;
+    --background: #ffffff;
+    --foreground: #202524;
     --card: #ffffff;
-    --card-foreground: #0f172a;
+    --card-foreground: #202524;
     --popover: #ffffff;
-    --popover-foreground: #0f172a;
-    --primary: #2563eb;
+    --popover-foreground: #202524;
+    --primary: #074c40;
     --primary-foreground: #ffffff;
-    --primary-strong: #1d4ed8;
-    --secondary: #eff6ff;
-    --secondary-foreground: #2563eb;
-    --muted: #f1f5f9;
-    --muted-foreground: #64748b;
-    --accent: #eff6ff;
-    --accent-foreground: #2563eb;
+    --primary-strong: #06352e;
+    --secondary: #eff1f1;
+    --secondary-foreground: #074c40;
+    --muted: #f5f6f6;
+    --muted-foreground: #596b65;
+    --accent: #eff1f1;
+    --accent-foreground: #06352e;
     --destructive: #dc2626;
-    --border: #e2e8f0;
-    --input: #e2e8f0;
-    --ring: #2563eb;
+    --border: #e1e5e4;
+    --input: #e1e5e4;
+    --ring: #074c40;
     --radius: 8px;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --sidebar: #f8fafc;
-    --sidebar-foreground: #0f172a;
-    --sidebar-primary: #2563eb;
+    --sidebar: #073d34;
+    --sidebar-foreground: #ffffff;
+    --sidebar-primary: #074c40;
     --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #eff6ff;
-    --sidebar-accent-foreground: #2563eb;
-    --sidebar-border: #e2e8f0;
-    --sidebar-ring: #2563eb;
+    --sidebar-accent: #ffffff;
+    --sidebar-accent-foreground: #06352e;
+    --sidebar-border: #e1e5e4;
+    --sidebar-ring: #074c40;
 }
 
 .dark {
@@ -173,4 +173,20 @@
   .row-expand {
     animation: row-expand 0.4s ease;
   }
+}
+
+/* Keep the inverse palette local to the desktop navigation. */
+.strata-rail {
+    --foreground: #ffffff;
+    --muted-foreground: #dce9e6;
+    --muted: #195147;
+    --accent: #ffffff;
+    --accent-foreground: #073d34;
+    --primary: #073d34;
+    --sidebar: #073d34;
+    --border: #073d34;
+}
+.strata-rail a:focus-visible {
+    outline: 2px solid white;
+    outline-offset: 2px;
 }

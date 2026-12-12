@@ -227,11 +227,11 @@ export function ReportCard({ refreshKey, basisSignal = 0, onOpenReport }: Props)
                 <Input className="pl-8" placeholder="搜索素材" value={search} onChange={(event) => setSearch(event.target.value)} />
               </div>
               <div className="max-h-52 space-y-1 overflow-y-auto">
-                {materials.length === 0 ? <p className="py-6 text-center text-xs text-muted-foreground">素材库为空，可直接使用当前简历</p> : filteredMaterials.length === 0 ? (
+                {materials.length === 0 ? <p className="py-6 text-center text-xs text-muted-foreground">项目库为空，可直接使用当前简历</p> : filteredMaterials.length === 0 ? (
                   <p className="py-6 text-center text-xs text-muted-foreground">没有匹配的素材 <Button variant="link" size="sm" onClick={() => setSearch('')}>清除搜索</Button></p>
                 ) : filteredMaterials.map((material) => (
                   <label key={material.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs hover:bg-muted">
-                    <input type="checkbox" className="size-4 accent-[#2563eb]" checked={draft?.materialIds.includes(material.id) ?? false} onChange={() => toggleMaterial(material.id)} />
+                    <input type="checkbox" className="size-4 accent-primary" checked={draft?.materialIds.includes(material.id) ?? false} onChange={() => toggleMaterial(material.id)} />
                     <span>{material.project} · {material.title}</span>
                   </label>
                 ))}

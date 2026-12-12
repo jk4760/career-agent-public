@@ -23,7 +23,8 @@ def main():
 
         page.route("**/api/jobs/*/feedback", handler)
         page.goto(f"{BASE_URL}/jobs")
-        page.get_by_role("button", name="感兴趣", exact=True).first.click()
+        page.get_by_role("button", name="查看岗位：", exact=False).first.click()
+        page.get_by_role("complementary", name="岗位详情").get_by_role("button", name="感兴趣", exact=True).click()
         page.get_by_role("button", name="确认", exact=True).click()
         alert = page.get_by_role("alert")
         alert.wait_for(timeout=10000)

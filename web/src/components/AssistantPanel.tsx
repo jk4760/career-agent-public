@@ -303,8 +303,8 @@ export function AssistantPanel() {
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <Sparkles className="size-6 text-muted-foreground" />
-            <p className="text-sm font-medium">求职 AI 伙伴</p>
-            <p className="text-xs text-muted-foreground">总结项目 · 改简历 · 备面试</p>
+            <p className="text-sm font-medium">今天想梳理什么？</p>
+            <p className="text-xs text-muted-foreground">复盘项目 · 整理思考 · 准备面试</p>
           </div>
         ) : (
           messages.map((message) => (

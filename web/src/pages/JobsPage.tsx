@@ -1,213 +1,131 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Inbox } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Inbox, Search, Settings2 } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
+import { JobDetailsPanel } from '@/components/JobDetailsPanel'
+import { JobListItem } from '@/components/JobListItem'
 import { JobRow } from '@/components/JobRow'
+import { PreferencesDrawer } from '@/components/PreferencesDrawer'
 import { ReportCard } from '@/components/reports/ReportCard'
 import { ReportDetail } from '@/components/reports/ReportDetail'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useRepository } from '@/lib/repository'
+import { belongsToTab, filterJobs, type JobsTab, type TimeRange } from '@/lib/jobFilters'
 import { groupAllJobs } from '@/lib/jobSorting'
-import type { FeedbackAction, JobStatus, JobWithStatus } from '@/types'
+import { useRepository } from '@/lib/repository'
+import type { FeedbackAction, JobWithStatus } from '@/types'
 
-type TabValue = 'all' | JobStatus
-
-const tabs: { value: TabValue; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'interested', label: '感兴趣' },
-  { value: 'pass', label: '不合适' },
-  { value: 'applied', label: '已投递' },
+const tabs: { value: JobsTab; label: string }[] = [
+  { value: 'recommended', label: '推荐岗位' }, { value: 'interested', label: '感兴趣' },
+  { value: 'applied', label: '已投递' }, { value: 'pass', label: '不合适' },
 ]
+
+function useDesktop() {
+  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    const update = () => setDesktop(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  return desktop
+}
 
 export default function JobsPage() {
   const repo = useRepository()
-  const navigate = useNavigate()
-  const [tab, setTab] = useState<TabValue>('all')
+  const desktop = useDesktop()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [tab, setTab] = useState<JobsTab>('recommended')
   const [sort, setSort] = useState<'score' | 'time'>('score')
   const [jobs, setJobs] = useState<JobWithStatus[]>([])
-  const [loaded, setLoaded] = useState(false) // 首次拉取完成前不渲染空态（防「暂无岗位」闪屏）
-  // M4 飞书深链：/jobs?focus=<id>&action=<interested|pass|applied>
-  const [searchParams, setSearchParams] = useSearchParams()
-  const focusId = searchParams.get('focus')
-  const focusAction = searchParams.get('action') as FeedbackAction | null
-  const [focusJob, setFocusJob] = useState<JobWithStatus | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const [query, setQuery] = useState('')
+  const [city, setCity] = useState('all')
+  const [range, setRange] = useState<TimeRange>('all')
+  const [selectedJob, setSelectedJob] = useState<JobWithStatus | null>(null)
+  const [heldFrom, setHeldFrom] = useState<Map<string, JobsTab>>(new Map())
+  const [drawerOpen, setDrawerOpen] = useState(searchParams.get('pref') === 'open')
   const [reportId, setReportId] = useState<string | null>(null)
   const [basisSignal, setBasisSignal] = useState(0)
   const returnScroll = useRef(0)
   const requestSequence = useRef(0)
   const preserveOrderRef = useRef(false)
+  const focusId = searchParams.get('focus')
+  const focusAction = searchParams.get('action') as FeedbackAction | null
 
   const reload = useCallback(async () => {
     const requestId = ++requestSequence.current
-    const list = await repo.listJobs(tab === 'all' ? undefined : tab, sort)
+    const list = await repo.listJobs(undefined, sort)
     if (requestId !== requestSequence.current) return
     const preserveOrder = preserveOrderRef.current
     preserveOrderRef.current = false
-    if (tab === 'all') {
-      const byId = new Map(list.map((job) => [job.id, job]))
-      setJobs((current) => preserveOrder && current.length
-        ? current.map((job) => byId.get(job.id) ?? job)
-        : groupAllJobs(list, sort))
-    } else {
-      setJobs(list)
-    }
+    const byId = new Map(list.map((job) => [job.id, job]))
+    setJobs((current) => preserveOrder && current.length ? current.map((job) => byId.get(job.id) ?? job) : groupAllJobs(list, sort))
     setLoaded(true)
-  }, [repo, tab, sort])
+  }, [repo, sort])
 
+  useEffect(() => { void reload() }, [reload])
   useEffect(() => {
-    void reload()
-  }, [reload])
-
-  // 定位岗位：先在列表里找，找不到（如已被标记进其他 tab）再单取
-  useEffect(() => {
-    if (!focusId) {
-      setFocusJob(null)
-      return
-    }
-    const inList = jobs.find((j) => j.id === focusId)
-    if (inList) setFocusJob(inList)
-    else void repo.getJob(focusId).then(setFocusJob)
+    if (!focusId) return
+    const inList = jobs.find((job) => job.id === focusId)
+    if (inList) setSelectedJob(inList)
+    else void repo.getJob(focusId).then(setSelectedJob)
   }, [focusId, jobs, repo])
+  useEffect(() => {
+    setSelectedJob((current) => current ? jobs.find((job) => job.id === current.id) ?? current : current)
+  }, [jobs])
+  useEffect(() => { if (searchParams.get('pref') === 'open') setDrawerOpen(true) }, [searchParams])
 
-  // 变更后无需手动 reload：repo 随 App 状态更新生成新实例，
-  // 上面的 effect 会随之重新拉取（手动 reload 反而会用过期闭包覆盖新数据）
-  const handleFeedback = async (
-    jobId: string,
-    action: FeedbackAction,
-    reason: string | null,
-    comment: string,
-  ) => {
+  const handleFeedback = async (jobId: string, action: FeedbackAction, reason: string | null, comment: string) => {
     preserveOrderRef.current = true
+    setHeldFrom((current) => new Map(current).set(jobId, tab))
     try {
       await repo.addFeedback(jobId, action, reason, comment)
     } catch (error) {
       preserveOrderRef.current = false
+      setHeldFrom((current) => { const next = new Map(current); next.delete(jobId); return next })
       throw error
     }
   }
 
-  if (reportId) {
-    return (
-      <ReportDetail
-        reportId={reportId}
-        onBack={() => {
-          setReportId(null)
-          requestAnimationFrame(() => window.scrollTo({ top: returnScroll.current }))
-        }}
-        onAdjust={() => {
-          setReportId(null)
-          setBasisSignal((value) => value + 1)
-        }}
-      />
-    )
+  const counts = useMemo(() => Object.fromEntries(tabs.map((item) => [item.value, jobs.filter((job) => belongsToTab(job, item.value, heldFrom)).length])) as Record<JobsTab, number>, [jobs, heldFrom])
+  const tabJobs = useMemo(() => jobs.filter((job) => belongsToTab(job, tab, heldFrom)), [jobs, tab, heldFrom])
+  const visibleJobs = useMemo(() => filterJobs(tabJobs, { query, city, range }), [tabJobs, query, city, range])
+  const cities = useMemo(() => [...new Set(jobs.map((job) => job.location).filter((value): value is string => Boolean(value)))].sort(), [jobs])
+  const changeDrawer = (open: boolean) => {
+    setDrawerOpen(open)
+    if (!open && searchParams.has('pref')) { const next = new URLSearchParams(searchParams); next.delete('pref'); setSearchParams(next, { replace: true }) }
   }
+  const closeDetails = () => { setSelectedJob(null); if (focusId) setSearchParams({}, { replace: true }) }
 
-  const unclassifiedCount = jobs.filter((job) => job.status === 'new').length
+  if (reportId) return <ReportDetail reportId={reportId} onBack={() => { setReportId(null); requestAnimationFrame(() => window.scrollTo({ top: returnScroll.current })) }} onAdjust={() => { setReportId(null); setBasisSignal((value) => value + 1) }} />
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Tabs value={tab} onValueChange={(v) => setTab(v as TabValue)}>
-          <TabsList>
-            {tabs.map((t) => (
-              <TabsTrigger key={t.value} value={t.value}>
-                {t.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-        <div className="flex items-center gap-3">
-          {/* M4：排序切换（匹配分降序=默认，30 天无反馈沉底；按时间=采集时间倒序） */}
-          <div className="flex items-center gap-1 text-sm">
-            {(
-              [
-                { value: 'score', label: '按匹配分' },
-                { value: 'time', label: '按时间' },
-              ] as const
-            ).map((s) => (
-              <button
-                key={s.value}
-                type="button"
-                onClick={() => setSort(s.value)}
-                className={`rounded-md px-2 py-1 transition-colors ${
-                  sort === s.value
-                    ? 'bg-accent font-medium text-accent-foreground'
-                    : 'text-muted-foreground hover:bg-muted'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-          <span className="text-sm text-muted-foreground tabular-nums">共 {jobs.length} 条</span>
-        </div>
+      <Tabs value={tab} onValueChange={(value) => { setTab(value as JobsTab); setSelectedJob(null) }}>
+        <TabsList className="h-auto flex-wrap">{tabs.map((item) => <TabsTrigger key={item.value} value={item.value}>{item.label}<span className="ml-1 text-xs tabular-nums">{counts[item.value] ?? 0}</span></TabsTrigger>)}</TabsList>
+      </Tabs>
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+        <div className="relative min-w-48 flex-1"><Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="搜索岗位" className="border-0 bg-muted/60 pl-8 shadow-none" placeholder="搜索岗位或公司" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+        <Select value={city} onValueChange={(value) => { if (value) setCity(value) }}><SelectTrigger className="w-32"><SelectValue>{(value: string) => value === 'all' ? '全部城市' : value}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部城市</SelectItem>{cities.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
+        <Select value={range} onValueChange={(value) => setRange(value as TimeRange)}><SelectTrigger className="w-32"><SelectValue>{(value: string) => ({ all: '全部时间', '7': '近 7 天', '30': '近 30 天', '90': '近 90 天' } as Record<string, string>)[value]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部时间</SelectItem><SelectItem value="7">近 7 天</SelectItem><SelectItem value="30">近 30 天</SelectItem><SelectItem value="90">近 90 天</SelectItem></SelectContent></Select>
+        <div className="flex items-center gap-1 text-sm">{([{ value: 'score', label: '按匹配分' }, { value: 'time', label: '按时间' }] as const).map((item) => <button key={item.value} type="button" onClick={() => setSort(item.value)} className={`rounded-md px-2 py-1 ${sort === item.value ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{item.label}</button>)}</div>
+        <Button variant="outline" onClick={() => setDrawerOpen(true)}><Settings2 />推荐设置</Button>
       </div>
-
-      {tab === 'interested' && (
-        <ReportCard
-          refreshKey={jobs.map((job) => `${job.id}:${job.status}:${job.collectedAt}`).join('|')}
-          basisSignal={basisSignal}
-          onOpenReport={(id) => {
-            returnScroll.current = window.scrollY
-            setReportId(id)
-          }}
-        />
-      )}
-
-      {/* M4 飞书深链定位卡：置顶展开，可带预选动作直接弹反馈窗 */}
-      {focusJob && (
-        <div className="rounded-lg border-2 border-primary/40 bg-card">
-          <div className="flex items-center justify-between px-4 pt-2 text-xs text-muted-foreground">
-            <span>从飞书推送定位到此岗位</span>
-            <button
-              type="button"
-              className="underline underline-offset-2 hover:text-foreground"
-              onClick={() => setSearchParams({})}
-            >
-              返回完整列表
-            </button>
-          </div>
-          <JobRow
-            job={focusJob}
-            onFeedback={handleFeedback}
-            defaultExpanded
-            initialAction={focusAction}
-          />
+      {tab === 'interested' && <ReportCard refreshKey={jobs.map((job) => `${job.id}:${job.status}:${job.collectedAt}`).join('|')} basisSignal={basisSignal} onOpenReport={(id) => { returnScroll.current = window.scrollY; setReportId(id) }} />}
+      {!desktop && focusId && selectedJob && <div className="rounded-lg border-2 border-primary/40 bg-card"><div className="px-4 pt-2 text-xs text-muted-foreground">从飞书推送定位到此岗位</div><JobRow job={selectedJob} onFeedback={handleFeedback} defaultExpanded initialAction={focusAction} /></div>}
+      <div className={desktop ? 'grid grid-cols-[minmax(0,1fr)_380px] items-start gap-4' : ''}>
+        <div>
+          <div className="mb-2 text-right text-xs text-muted-foreground tabular-nums">当前显示 {visibleJobs.length} 条</div>
+          {visibleJobs.length === 0 ? (!loaded ? <p className="py-16 text-center text-sm text-muted-foreground">加载中…</p> : <EmptyState icon={Inbox} title={query || city !== 'all' || range !== 'all' ? '没有符合筛选条件的岗位' : `没有「${tabs.find((item) => item.value === tab)?.label}」`} description={tab === 'recommended' ? '调整推荐设置，或稍后等待下一次岗位采集。' : '清除筛选或切换其他状态查看。'} actionLabel={tab === 'recommended' ? '打开推荐设置' : '查看推荐岗位'} onAction={() => tab === 'recommended' ? setDrawerOpen(true) : setTab('recommended')} />) : (
+            <div className="rounded-lg border bg-card">{visibleJobs.map((job) => desktop ? <JobListItem key={job.id} job={job} selected={selectedJob?.id === job.id} dimmed={heldFrom.has(job.id)} onSelect={() => setSelectedJob(job)} /> : <JobRow key={job.id} job={job} onFeedback={handleFeedback} />)}</div>
+          )}
         </div>
-      )}
-
-      {jobs.length === 0 ? (
-        !loaded ? (
-          <p className="py-16 text-center text-sm text-muted-foreground">加载中…</p>
-        ) : tab === 'all' ? (
-          <EmptyState
-            icon={Inbox}
-            title="暂无岗位"
-            description="采集器接入后，匹配岗位会出现在这里。先去设置好筛选偏好。"
-            actionLabel="去设置偏好"
-            onAction={() => navigate('/preferences')}
-          />
-        ) : (
-          <EmptyState
-            icon={Inbox}
-            title={`没有「${tabs.find((t) => t.value === tab)?.label}」状态的岗位`}
-            description="标记反馈后，岗位会进入对应状态分组。"
-            actionLabel="查看全部岗位"
-            onAction={() => setTab('all')}
-          />
-        )
-      ) : (
-        <div className="rounded-lg border bg-card [&>*+*]:border-t-[0.5px] [&>*+*]:border-border">
-          {jobs.map((job, index) => (
-            <Fragment key={job.id}>
-              {tab === 'all' && unclassifiedCount > 0 && index === unclassifiedCount && index < jobs.length && (
-                <div className="bg-muted/60 px-4 py-2 text-xs text-muted-foreground">以下为已分类岗位</div>
-              )}
-              <JobRow job={job} onFeedback={handleFeedback} />
-            </Fragment>
-          ))}
-        </div>
-      )}
+        {desktop && (selectedJob ? <JobDetailsPanel job={selectedJob} initialAction={focusAction} onFeedback={handleFeedback} onClose={closeDetails} /> : <aside className="sticky top-20 rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">选择左侧岗位查看完整详情</aside>)}
+      </div>
+      <PreferencesDrawer open={drawerOpen} onOpenChange={changeDrawer} />
     </div>
   )
 }

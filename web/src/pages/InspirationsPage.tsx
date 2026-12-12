@@ -394,7 +394,7 @@ export default function InspirationsPage() {
                   type="button"
                   className={cn(
                     'block w-full border-b px-4 py-3 text-left transition-colors hover:bg-slate-50',
-                    selectedId === item.id && 'border-l-2 border-l-primary bg-blue-50',
+                    selectedId === item.id && 'border-l-2 border-l-primary bg-accent',
                   )}
                   onClick={() => selectDraft(item.id)}
                 >

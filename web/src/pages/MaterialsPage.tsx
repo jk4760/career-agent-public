@@ -53,7 +53,7 @@ import type { AttachmentMeta, Material } from '@/types'
 
 const AVATAR_TONES = [
   'bg-slate-100 text-slate-600',
-  'bg-blue-50 text-blue-600',
+  'bg-accent text-primary',
   'bg-emerald-50 text-emerald-600',
   'bg-amber-50 text-amber-700',
   'bg-violet-50 text-violet-600',
@@ -308,7 +308,7 @@ export default function MaterialsPage() {
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2.5">
-            <h2 className="text-[22px] font-semibold tracking-[-0.02em]">素材库</h2>
+            <h2 className="text-[22px] font-semibold tracking-[-0.02em]">项目库</h2>
             <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
               {materials.length} 个故事
             </span>
@@ -444,7 +444,7 @@ export default function MaterialsPage() {
                   type="button"
                   className={cn(
                     'relative grid w-full cursor-pointer grid-cols-1 gap-4 border-b px-5 py-4 text-left outline-none transition-colors last:border-0 hover:bg-slate-50/80 focus-visible:z-10 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 @min-[720px]:grid-cols-[minmax(0,1.25fr)_minmax(150px,0.8fr)_minmax(130px,0.7fr)_64px_16px] @min-[720px]:items-center',
-                    active && 'bg-blue-50/70',
+                    active && 'bg-accent/70',
                   )}
                   onClick={() => {
                     setSelectedId(material.id)
@@ -532,7 +532,7 @@ export default function MaterialsPage() {
           {selected && (
             <>
               <SheetHeader className="px-6 py-4">
-                <SheetDescription className="text-xs">素材库</SheetDescription>
+                <SheetDescription className="text-xs">项目库</SheetDescription>
                 <SheetTitle>故事详情</SheetTitle>
               </SheetHeader>
               <div className="flex-1 overflow-y-auto px-6 py-5">
@@ -559,12 +559,12 @@ export default function MaterialsPage() {
                 <p className="mt-1 text-sm text-muted-foreground">{selected.project}</p>
 
                 {selected.metrics && (
-                  <div className="mt-5 rounded-lg bg-blue-50/80 px-4 py-3.5">
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-blue-700">
-                      <span className="size-1.5 rounded-full bg-blue-500" />
+                  <div className="mt-5 rounded-lg bg-accent/80 px-4 py-3.5">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-accent-foreground">
+                      <span className="size-1.5 rounded-full bg-primary" />
                       关键成果
                     </div>
-                    <p className="mt-1 text-[17px] font-semibold leading-relaxed text-blue-950">
+                    <p className="mt-1 text-[17px] font-semibold leading-relaxed text-foreground">
                       {selected.metrics}
                     </p>
                   </div>
@@ -619,7 +619,7 @@ export default function MaterialsPage() {
                           key={attachment.name}
                           className={cn(
                             'flex items-center gap-2 border-b px-3 py-3 transition-colors last:border-0',
-                            dragOverName === attachment.name && draggingName !== attachment.name && 'bg-blue-50',
+                            dragOverName === attachment.name && draggingName !== attachment.name && 'bg-accent',
                             draggingName === attachment.name && 'opacity-50',
                           )}
                           onDragOver={(event) => {
